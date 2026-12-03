@@ -2,9 +2,17 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 
+from analytics import (
+    ANOMALY_RULE,
+    anomaly_fences,
+    build_insights,
+    find_anomalies,
+    format_number,
+)
+
 # PAGE CONFIG
 st.set_page_config(
-    page_title="AI Business Analytics Dashboard",
+    page_title="Business Analytics Dashboard",
     page_icon="📊",
     layout="wide"
 )
@@ -138,7 +146,7 @@ st.markdown(
 )
 
 # TITLE
-st.title("AI-Powered Business Analytics Dashboard")
+st.title("Business Analytics Dashboard")
 st.write(
     "Analyze sales and profit performance with interactive KPIs, trends, category analysis, and business insights."
 )
@@ -162,17 +170,6 @@ if df is None:
     st.stop()
 
 # HELPERS
-def format_number(value):
-    if abs(value) >= 1_000_000_000:
-        return f"${value / 1_000_000_000:.2f}B"
-    elif abs(value) >= 1_000_000:
-        return f"${value / 1_000_000:.2f}M"
-    elif abs(value) >= 1_000:
-        return f"${value / 1_000:.2f}K"
-    else:
-        return f"${value:,.0f}"
-
-
 def style_chart_layout(fig, title_text, x_title=None, y_title=None, show_axes=True):
     layout = dict(
         height=500,
@@ -233,7 +230,7 @@ priority_metrics = [
 kpi_options = priority_metrics if priority_metrics else numeric_cols
 
 categorical_cols = [
-    col for col in df.select_dtypes(include=["object"]).columns.tolist()
+    col for col in df.select_dtypes(include=["object", "string"]).columns.tolist()
     if col not in date_cols
 ]
 
@@ -358,7 +355,7 @@ st.subheader("Dataset Preview")
 
 st.dataframe(
     display_df.head(10),
-    use_container_width=True
+    width="stretch"
 )
 
 st.divider()
@@ -425,7 +422,7 @@ if date_col:
 
     fig_trend.update_layout(hovermode="x unified")
 
-    st.plotly_chart(fig_trend, use_container_width=True)
+    st.plotly_chart(fig_trend, width="stretch")
 
 st.divider()
 
@@ -476,7 +473,7 @@ if categorical_cols:
             show_axes=True
         )
 
-        st.plotly_chart(fig_bar, use_container_width=True)
+        st.plotly_chart(fig_bar, width="stretch")
 
     with chart_col2:
         fig_pie = px.pie(
@@ -510,23 +507,20 @@ if categorical_cols:
             )
         )
 
-        st.plotly_chart(fig_pie, use_container_width=True)
+        st.plotly_chart(fig_pie, width="stretch")
 
 st.divider()
 
 # ANOMALY DETECTION
 st.subheader("Anomaly Detection")
 
-mean_value = filtered_df[selected_value].mean()
-std_value = filtered_df[selected_value].std()
+low_fence, high_fence = anomaly_fences(filtered_df[selected_value])
+anomalies = find_anomalies(filtered_df, selected_value)
 
-high_threshold = mean_value + (1.5 * std_value)
-low_threshold = mean_value - (1.5 * std_value)
-
-anomalies = filtered_df[
-    (filtered_df[selected_value] > high_threshold) |
-    (filtered_df[selected_value] < low_threshold)
-]
+st.caption(
+    f"{ANOMALY_RULE} For {selected_value.lower()} in the current selection that means "
+    f"below {format_number(low_fence)} or above {format_number(high_fence)}."
+)
 
 if not anomalies.empty:
     st.warning(f"{len(anomalies)} potential anomalies detected.")
@@ -538,7 +532,7 @@ if not anomalies.empty:
 
     st.dataframe(
         anomalies_display,
-        use_container_width=True
+        width="stretch"
     )
 
 else:
@@ -547,56 +541,17 @@ else:
 st.divider()
 
 # BUSINESS INSIGHTS
-st.subheader("AI-Style Business Insights")
+st.subheader("Business Insights (rule-based)")
 
-insights = [
-    f"Total {selected_value.lower()} reached {format_number(total_value)} across the selected dataset.",
-    f"The average {selected_value.lower()} per record is {format_number(avg_value)}."
-]
-
-if category_summary is not None and not category_summary.empty:
-    top_category = category_summary.iloc[0][selected_category]
-    top_value = category_summary.iloc[0][selected_value]
-
-    bottom_category = category_summary.iloc[-1][selected_category]
-    bottom_value = category_summary.iloc[-1][selected_value]
-
-    insights.append(
-        f"The top-performing {selected_category.lower()} is {top_category}, generating {format_number(top_value)}."
-    )
-
-    insights.append(
-        f"The lowest-performing {selected_category.lower()} is {bottom_category}, generating {format_number(bottom_value)}."
-    )
-
-if trend_df is not None and len(trend_df) > 1:
-    first_value = trend_df[selected_value].iloc[0]
-    last_value = trend_df[selected_value].iloc[-1]
-
-    if first_value != 0:
-        change_pct = ((last_value - first_value) / first_value) * 100
-
-        if change_pct > 0:
-            insights.append(
-                f"{selected_value.title()} increased by {change_pct:.2f}% during the selected period."
-            )
-        elif change_pct < 0:
-            insights.append(
-                f"{selected_value.title()} decreased by {abs(change_pct):.2f}% during the selected period."
-            )
-        else:
-            insights.append(
-                f"{selected_value.title()} remained stable during the selected period."
-            )
-
-if not anomalies.empty:
-    insights.append(
-        "Anomaly records were detected and may require additional business review."
-    )
-else:
-    insights.append(
-        "No major anomalies were detected, suggesting stable performance across the selected data."
-    )
+insights = build_insights(
+    metric=selected_value,
+    total=total_value,
+    average=avg_value,
+    category_summary=category_summary,
+    category_col=selected_category,
+    trend_values=trend_df[selected_value] if trend_df is not None else None,
+    anomaly_count=len(anomalies),
+)
 
 for insight in insights:
     st.info(insight)
@@ -638,7 +593,7 @@ st.markdown(
         background: rgba(15,23,42,0.35);
         border-radius: 12px;
     ">
-        Built with ❤️ using Streamlit & Plotly <br>
+        Business Analytics Dashboard · Built with ❤️ using Streamlit & Plotly <br>
         <span style="
             color:#2d8ab8;
             font-weight:700;
