@@ -83,6 +83,23 @@ def anomaly_caption(metric: str, low: float, high: float) -> str:
     )
 
 
+FORMULA_PREFIXES = ("=", "+", "-", "@")
+
+
+def to_safe_csv(df: pd.DataFrame) -> bytes:
+    """CSV bytes in which text cells starting with =, +, - or @ get a leading apostrophe.
+
+    Spreadsheets would otherwise run such a cell as a formula. Number and date
+    columns are left as they are, so -5 stays a number.
+    """
+    safe = df.copy()
+    for column in safe.select_dtypes(include=["object", "string"]).columns:
+        safe[column] = safe[column].map(
+            lambda cell: f"'{cell}" if isinstance(cell, str) and cell.startswith(FORMULA_PREFIXES) else cell
+        )
+    return safe.to_csv(index=False).encode("utf-8")
+
+
 def trend_insight(values: pd.Series, metric: str) -> str | None:
     """Describe the change from the first to the last value of a series.
 

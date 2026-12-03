@@ -7,6 +7,7 @@ from analytics import (
     build_insights,
     find_anomalies,
     format_number,
+    to_safe_csv,
 )
 
 # PAGE CONFIG
@@ -567,7 +568,7 @@ st.divider()
 # DOWNLOAD FILTERED DATA
 st.subheader("Download Filtered Data")
 
-csv = filtered_df.to_csv(index=False).encode("utf-8")
+csv = to_safe_csv(filtered_df)
 
 st.download_button(
     label="Download Filtered Dataset",
