@@ -8,15 +8,22 @@ import pandas as pd
 
 
 def format_number(value: float) -> str:
-    """Format a money value as $1.23B, $4.56M, $7.89K or $123."""
-    if abs(value) >= 1_000_000_000:
-        return f"${value / 1_000_000_000:.2f}B"
-    elif abs(value) >= 1_000_000:
-        return f"${value / 1_000_000:.2f}M"
-    elif abs(value) >= 1_000:
-        return f"${value / 1_000:.2f}K"
+    """Format a money value as $1.23B, $4.56M, $7.89K or $123; negatives as -$7.89K."""
+    magnitude = abs(value)
+
+    if magnitude >= 1_000_000_000:
+        text = f"${magnitude / 1_000_000_000:.2f}B"
+    elif magnitude >= 1_000_000:
+        text = f"${magnitude / 1_000_000:.2f}M"
+    elif magnitude >= 1_000:
+        text = f"${magnitude / 1_000:.2f}K"
     else:
-        return f"${value:,.0f}"
+        text = f"${magnitude:,.0f}"
+
+    # No sign when the value rounds to $0 (for example -0.4).
+    if value < 0 and text != "$0":
+        return f"-{text}"
+    return text
 
 
 ANOMALY_RULE = (
