@@ -1,0 +1,102 @@
+"""Anomaly and insight rules for the dashboard, as plain functions.
+
+Nothing here imports Streamlit, so the rules can be tested on their own (see tests/).
+"""
+from __future__ import annotations
+
+import pandas as pd
+
+
+def format_number(value: float) -> str:
+    """Format a money value as $1.23B, $4.56M, $7.89K or $123."""
+    if abs(value) >= 1_000_000_000:
+        return f"${value / 1_000_000_000:.2f}B"
+    elif abs(value) >= 1_000_000:
+        return f"${value / 1_000_000:.2f}M"
+    elif abs(value) >= 1_000:
+        return f"${value / 1_000:.2f}K"
+    else:
+        return f"${value:,.0f}"
+
+
+def anomaly_fences(values: pd.Series) -> tuple[float, float]:
+    """Return the (low, high) limits outside which a value counts as an anomaly."""
+    mean_value = values.mean()
+    std_value = values.std()
+    return mean_value - (1.5 * std_value), mean_value + (1.5 * std_value)
+
+
+def find_anomalies(df: pd.DataFrame, column: str) -> pd.DataFrame:
+    """Return the rows of df whose value in column lies outside anomaly_fences."""
+    low, high = anomaly_fences(df[column])
+    return df[(df[column] > high) | (df[column] < low)]
+
+
+def trend_insight(values: pd.Series, metric: str) -> str | None:
+    """Describe the change from the first to the last value of a series.
+
+    Returns None when there are fewer than two values or the first value is 0.
+    """
+    if len(values) < 2:
+        return None
+
+    first_value = values.iloc[0]
+    last_value = values.iloc[-1]
+
+    if first_value == 0:
+        return None
+
+    change_pct = ((last_value - first_value) / first_value) * 100
+
+    if change_pct > 0:
+        return f"{metric.title()} increased by {change_pct:.2f}% during the selected period."
+    elif change_pct < 0:
+        return f"{metric.title()} decreased by {abs(change_pct):.2f}% during the selected period."
+    else:
+        return f"{metric.title()} remained stable during the selected period."
+
+
+def build_insights(
+    metric: str,
+    total: float,
+    average: float,
+    category_summary: pd.DataFrame | None = None,
+    category_col: str | None = None,
+    trend_values: pd.Series | None = None,
+    anomaly_count: int = 0,
+) -> list[str]:
+    """Build the list of rule-based insight sentences shown in the dashboard."""
+    insights = [
+        f"Total {metric.lower()} reached {format_number(total)} across the selected dataset.",
+        f"The average {metric.lower()} per record is {format_number(average)}.",
+    ]
+
+    if category_summary is not None and not category_summary.empty:
+        top_category = category_summary.iloc[0][category_col]
+        top_value = category_summary.iloc[0][metric]
+
+        bottom_category = category_summary.iloc[-1][category_col]
+        bottom_value = category_summary.iloc[-1][metric]
+
+        insights.append(
+            f"The top-performing {category_col.lower()} is {top_category}, generating {format_number(top_value)}."
+        )
+        insights.append(
+            f"The lowest-performing {category_col.lower()} is {bottom_category}, generating {format_number(bottom_value)}."
+        )
+
+    if trend_values is not None:
+        trend_sentence = trend_insight(trend_values, metric)
+        if trend_sentence is not None:
+            insights.append(trend_sentence)
+
+    if anomaly_count > 0:
+        insights.append(
+            "Anomaly records were detected and may require additional business review."
+        )
+    else:
+        insights.append(
+            "No major anomalies were detected, suggesting stable performance across the selected data."
+        )
+
+    return insights
