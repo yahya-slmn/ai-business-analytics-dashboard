@@ -15,7 +15,7 @@ Interactive business analytics application for KPI tracking, sales & profit anal
 
 ---
 
-![Dashboard Cover](assets/cover_image.png)
+![Dashboard Cover](assets/cover_image.jpg)
 
 ---
 
@@ -68,7 +68,7 @@ The dashboard combines business analytics, data storytelling, and modern dashboa
 ai-business-analytics-dashboard/
 │
 ├── assets/
-│   └── cover_image.png
+│   └── cover_image.jpg
 │
 ├── sample_data/
 │   └── business_sales_dataset.csv
