@@ -2,7 +2,13 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 
-from analytics import build_insights, find_anomalies, format_number
+from analytics import (
+    ANOMALY_RULE,
+    anomaly_fences,
+    build_insights,
+    find_anomalies,
+    format_number,
+)
 
 # PAGE CONFIG
 st.set_page_config(
@@ -508,7 +514,13 @@ st.divider()
 # ANOMALY DETECTION
 st.subheader("Anomaly Detection")
 
+low_fence, high_fence = anomaly_fences(filtered_df[selected_value])
 anomalies = find_anomalies(filtered_df, selected_value)
+
+st.caption(
+    f"{ANOMALY_RULE} For {selected_value.lower()} in the current selection that means "
+    f"below {format_number(low_fence)} or above {format_number(high_fence)}."
+)
 
 if not anomalies.empty:
     st.warning(f"{len(anomalies)} potential anomalies detected.")

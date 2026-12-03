@@ -19,11 +19,21 @@ def format_number(value: float) -> str:
         return f"${value:,.0f}"
 
 
+ANOMALY_RULE = (
+    "A row is flagged when its value is below Q1 − 1.5 × IQR or above Q3 + 1.5 × IQR, "
+    "where Q1 and Q3 are the 25th and 75th percentiles of the filtered data and IQR = Q3 − Q1."
+)
+
+
 def anomaly_fences(values: pd.Series) -> tuple[float, float]:
-    """Return the (low, high) limits outside which a value counts as an anomaly."""
-    mean_value = values.mean()
-    std_value = values.std()
-    return mean_value - (1.5 * std_value), mean_value + (1.5 * std_value)
+    """Return the (low, high) IQR fences: Q1 - 1.5 * IQR and Q3 + 1.5 * IQR.
+
+    Empty values are ignored. A value strictly outside the fences is an anomaly.
+    """
+    q1 = values.quantile(0.25)
+    q3 = values.quantile(0.75)
+    iqr = q3 - q1
+    return q1 - 1.5 * iqr, q3 + 1.5 * iqr
 
 
 def find_anomalies(df: pd.DataFrame, column: str) -> pd.DataFrame:
