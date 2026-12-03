@@ -355,7 +355,7 @@ st.subheader("Dataset Preview")
 
 st.dataframe(
     display_df.head(10),
-    use_container_width=True
+    width="stretch"
 )
 
 st.divider()
@@ -422,7 +422,7 @@ if date_col:
 
     fig_trend.update_layout(hovermode="x unified")
 
-    st.plotly_chart(fig_trend, use_container_width=True)
+    st.plotly_chart(fig_trend, width="stretch")
 
 st.divider()
 
@@ -473,7 +473,7 @@ if categorical_cols:
             show_axes=True
         )
 
-        st.plotly_chart(fig_bar, use_container_width=True)
+        st.plotly_chart(fig_bar, width="stretch")
 
     with chart_col2:
         fig_pie = px.pie(
@@ -507,7 +507,7 @@ if categorical_cols:
             )
         )
 
-        st.plotly_chart(fig_pie, use_container_width=True)
+        st.plotly_chart(fig_pie, width="stretch")
 
 st.divider()
 
@@ -532,7 +532,7 @@ if not anomalies.empty:
 
     st.dataframe(
         anomalies_display,
-        use_container_width=True
+        width="stretch"
     )
 
 else:
