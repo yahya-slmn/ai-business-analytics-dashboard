@@ -1,6 +1,6 @@
 <div align="center">
 
-# AI-Powered Business Analytics Dashboard
+# Business Analytics Dashboard
 
 Interactive business analytics application for KPI tracking, sales & profit analysis, anomaly detection, and executive dashboard reporting using Python technologies.
 
@@ -21,7 +21,9 @@ Interactive business analytics application for KPI tracking, sales & profit anal
 
 # Project Overview
 
-The AI-Powered Business Analytics Dashboard is an interactive analytics application built using Python, Streamlit, Plotly, and Pandas.
+The Business Analytics Dashboard is an interactive analytics application built using Python, Streamlit, Plotly, and Pandas.
+
+It uses no AI or machine learning: the anomaly detection and the business insights are fixed, rule-based calculations. The repository is still called `ai-business-analytics-dashboard` only because the live demo's URL is tied to that name.
 
 This project was designed to simulate a modern executive business intelligence dashboard focused on sales and profit analytics, helping users monitor KPIs, identify trends, detect anomalies, and generate actionable business insights through an interactive user experience.
 
@@ -37,8 +39,8 @@ The dashboard combines business analytics, data storytelling, and modern dashboa
 - Monthly trend analysis
 - Category performance analysis
 - Donut contribution analysis
-- AI-style business insights
-- Anomaly detection system
+- Business insights (rule-based)
+- Anomaly detection (1.5 × IQR rule)
 - Download filtered dataset functionality
 - Responsive dark-theme dashboard UI
 - Interactive Plotly visualizations
@@ -79,8 +81,12 @@ ai-business-analytics-dashboard/
 │   ├── 05_anomaly_detection.png
 │   └── 06_business_insights.png
 │
+├── tests/
+│   └── test_analytics.py
 │
 ├── app.py
+├── analytics.py
+├── pytest.ini
 ├── requirements.txt
 ├── .gitignore
 └── README.md
@@ -115,8 +121,18 @@ ai-business-analytics-dashboard/
 
 ---
 
-## AI-Style Business Insights
+## Business Insights (rule-based)
 ![Business Insights](screenshots/06_business_insights.png)
+
+---
+
+# How Anomalies Are Flagged
+
+For the selected KPI, over the rows that pass the current filters, the app computes the 25th percentile (Q1), the 75th percentile (Q3) and the interquartile range IQR = Q3 − Q1.
+
+A row is flagged as an anomaly when its value is **below Q1 − 1.5 × IQR** or **above Q3 + 1.5 × IQR**. The app shows the rule and the two limits for the current selection under *Anomaly Detection*.
+
+This replaces an earlier rule (mean ± 1.5 standard deviations) that flagged about 13% of rows even in normally distributed data. On flat data, where every value is the same, nothing is flagged.
 
 ---
 
@@ -182,6 +198,8 @@ cd ai-business-analytics-dashboard
 
 ## 3. Install Requirements
 
+Python 3.11 or newer is required (the pinned Streamlit and pandas versions need it).
+
 ```bash
 pip install -r requirements.txt
 ```
@@ -198,6 +216,17 @@ Application will run on:
 
 ```txt
 http://localhost:8501
+```
+
+---
+
+## 5. Run the Tests
+
+The anomaly and insight rules live in `analytics.py` and are tested in `tests/`.
+
+```bash
+pip install pytest==9.2.0
+python -m pytest
 ```
 
 ---
