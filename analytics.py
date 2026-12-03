@@ -10,17 +10,24 @@ import pandas as pd
 
 
 def format_number(value: float) -> str:
-    """Format a money value as $1.23B, $4.56M, $7.89K or $123; negatives as -$7.89K."""
+    """Format a money value as $1.23B, $4.56M, $7.89K or $123; negatives as -$7.89K; no value as n/a.
+
+    The unit is chosen after rounding, so 999.6 reads $1.00K (not $1,000) and
+    999,999 reads $1.00M (not $1000.00K).
+    """
+    if pd.isna(value):
+        return "n/a"
+
     magnitude = abs(value)
 
-    if magnitude >= 1_000_000_000:
-        text = f"${magnitude / 1_000_000_000:.2f}B"
-    elif magnitude >= 1_000_000:
-        text = f"${magnitude / 1_000_000:.2f}M"
-    elif magnitude >= 1_000:
-        text = f"${magnitude / 1_000:.2f}K"
-    else:
+    if round(magnitude) < 1_000:
         text = f"${magnitude:,.0f}"
+    elif round(magnitude / 1_000, 2) < 1_000:
+        text = f"${magnitude / 1_000:.2f}K"
+    elif round(magnitude / 1_000_000, 2) < 1_000:
+        text = f"${magnitude / 1_000_000:.2f}M"
+    else:
+        text = f"${magnitude / 1_000_000_000:.2f}B"
 
     # No sign when the value rounds to $0 (for example -0.4).
     if value < 0 and text != "$0":
