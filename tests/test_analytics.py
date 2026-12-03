@@ -1,7 +1,9 @@
-"""Tests for the anomaly and insight rules in analytics.py.
+"""Tests for the anomaly, formatting, insight and download rules in analytics.py.
 
 Run from the repository root:  python -m pytest
 """
+import math
+
 import pandas as pd
 import pytest
 
@@ -10,6 +12,9 @@ import analytics
 # Sorted: 10 12 14 16 18 20 22 24 100 (9 values).
 # With pandas' default linear quantiles: Q1 = 14, Q3 = 22, IQR = 8.
 KNOWN_SERIES = pd.Series([10, 12, 14, 16, 18, 20, 22, 24, 100], dtype=float)
+
+
+# --- Anomaly limits and flagged rows ---------------------------------------
 
 
 def test_fences_are_1_5_iqr_beyond_the_quartiles_on_a_known_series():
@@ -23,15 +28,88 @@ def test_fences_are_1_5_iqr_beyond_the_quartiles_on_a_known_series():
     assert low == pytest.approx(2.0)
     assert high == pytest.approx(34.0)
 
-    flagged = analytics.find_anomalies(pd.DataFrame({"Sales": KNOWN_SERIES}), "Sales")
-    assert flagged["Sales"].tolist() == [100.0]
+    result = analytics.find_anomalies(pd.DataFrame({"Sales": KNOWN_SERIES}), "Sales")
+    assert result.rows["Sales"].tolist() == [100.0]
 
 
 def test_flat_data_has_no_anomalies():
     """Every value is the same, so IQR = 0 and no value lies outside the fences."""
     flat = pd.DataFrame({"Sales": [500.0] * 30})
 
-    assert analytics.find_anomalies(flat, "Sales").empty
+    assert analytics.find_anomalies(flat, "Sales").rows.empty
+
+
+def test_rows_flagged_differ_between_the_iqr_and_the_old_sd_rule():
+    """1..20: IQR limits are -8.5 and 29.5, so nothing is flagged.
+
+    The old rule (mean 10.5 +/- 1.5 * SD 5.92, about 1.63 and 19.37) flags 1 and 20,
+    so this test fails if the flagged rows ever go back to the SD rule.
+    """
+    data = pd.DataFrame({"Sales": pd.Series(range(1, 21), dtype=float)})
+
+    result = analytics.find_anomalies(data, "Sales")
+
+    assert result.rows["Sales"].tolist() == []
+    assert (result.low, result.high) == (pytest.approx(-8.5), pytest.approx(29.5))
+
+
+def test_a_value_exactly_on_a_limit_is_not_flagged():
+    """2 and 34 sit exactly on the limits (Q1 = 14, Q3 = 22, IQR = 8): only values strictly outside count."""
+    data = pd.DataFrame({"Sales": [2.0, 12, 14, 16, 18, 20, 22, 24, 34]})
+
+    result = analytics.find_anomalies(data, "Sales")
+
+    assert (result.low, result.high) == (pytest.approx(2.0), pytest.approx(34.0))
+    assert result.rows.empty
+
+
+def test_find_anomalies_returns_the_limits_it_flagged_with():
+    """The caption and the table must use the same numbers, so find_anomalies returns its limits."""
+    result = analytics.find_anomalies(pd.DataFrame({"Sales": KNOWN_SERIES}), "Sales")
+
+    assert (result.low, result.high) == analytics.anomaly_fences(KNOWN_SERIES)
+
+
+# --- Anomaly caption --------------------------------------------------------
+
+
+def test_caption_shows_plain_limits_with_two_decimals_and_no_dollar():
+    """2.4 must not be rounded to "$2": a row of 2.2 is below it and gets flagged."""
+    caption = analytics.anomaly_caption("Sales", -8140.456, 2.4)
+
+    assert caption.endswith(
+        "For sales in the current selection that means below -8,140.46 or above 2.40."
+    )
+    assert "$" not in caption
+
+
+# --- All-empty KPI column ---------------------------------------------------
+
+
+EMPTY_KPI = pd.Series([math.nan] * 5, name="Sales")
+
+
+def test_all_empty_kpi_column_shows_n_a_not_dollar_nan():
+    """A KPI column with no values has no average or maximum; the cards and insights read "n/a", not "$nan"."""
+    insights = analytics.build_insights(
+        metric="Sales", total=EMPTY_KPI.sum(), average=EMPTY_KPI.mean()
+    )
+
+    assert analytics.format_number(EMPTY_KPI.mean()) == "n/a"
+    assert analytics.format_number(EMPTY_KPI.max()) == "n/a"
+    assert all("nan" not in sentence.lower() for sentence in insights)
+
+
+def test_all_empty_kpi_column_has_no_anomalies_and_no_nan_in_the_caption():
+    """With no values there are no limits: nothing is flagged and the caption says so instead of "nan"."""
+    result = analytics.find_anomalies(EMPTY_KPI.to_frame(), "Sales")
+    caption = analytics.anomaly_caption("Sales", result.low, result.high)
+
+    assert result.rows.empty
+    assert "nan" not in caption.lower()
+
+
+# --- format_number ------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -51,6 +129,25 @@ def test_negative_amounts_put_the_minus_sign_before_the_dollar(value, expected):
     assert analytics.format_number(value) == expected
 
 
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        (999.4, "$999"),
+        (999.6, "$1.00K"),
+        (-999.6, "-$1.00K"),
+        (999_994, "$999.99K"),
+        (999_999, "$1.00M"),
+        (999_999_999, "$1.00B"),
+    ],
+)
+def test_rounding_up_to_1000_moves_to_the_next_unit(value, expected):
+    """999.6 must read "$1.00K", not "$1,000"; 999,999 must read "$1.00M", not "$1000.00K"."""
+    assert analytics.format_number(value) == expected
+
+
+# --- Trend sentence -----------------------------------------------------------
+
+
 def test_insight_sentence_for_a_rising_series():
     """First month 100, last month 200: a 100% increase."""
     sentence = analytics.trend_insight(pd.Series([100.0, 150.0, 200.0]), "sales")
@@ -63,3 +160,81 @@ def test_insight_sentence_for_a_falling_series():
     sentence = analytics.trend_insight(pd.Series([200.0, 150.0, 100.0]), "sales")
 
     assert sentence == "Sales decreased by 50.00% during the selected period."
+
+
+def test_insight_sentence_for_a_flat_start_and_end():
+    """First and last month are both 100: no change."""
+    sentence = analytics.trend_insight(pd.Series([100.0, 150.0, 100.0]), "sales")
+
+    assert sentence == "Sales remained stable during the selected period."
+
+
+@pytest.mark.parametrize(
+    "values",
+    [[], [100.0], [0.0, 50.0]],
+    ids=["no months", "one month", "first month is zero"],
+)
+def test_no_trend_sentence_without_two_months_or_with_a_zero_start(values):
+    """A change in percent needs two months and a non-zero first month."""
+    assert analytics.trend_insight(pd.Series(values, dtype=float), "sales") is None
+
+
+# --- build_insights -----------------------------------------------------------
+
+
+def test_build_insights_with_categories_trend_and_anomalies():
+    summary = pd.DataFrame({"Region": ["South", "East", "North"], "Sales": [900.0, 400.0, 200.0]})
+
+    insights = analytics.build_insights(
+        metric="Sales",
+        total=1_500.0,
+        average=500.0,
+        category_summary=summary,
+        category_col="Region",
+        trend_values=pd.Series([100.0, 200.0]),
+        anomaly_count=2,
+    )
+
+    assert insights == [
+        "Total sales reached $1.50K across the selected dataset.",
+        "The average sales per record is $500.",
+        "The top-performing region is South, generating $900.",
+        "The lowest-performing region is North, generating $200.",
+        "Sales increased by 100.00% during the selected period.",
+        "Anomaly records were detected and may require additional business review.",
+    ]
+
+
+def test_build_insights_without_categories_trend_or_anomalies():
+    insights = analytics.build_insights(metric="Sales", total=1_500.0, average=500.0)
+
+    assert insights == [
+        "Total sales reached $1.50K across the selected dataset.",
+        "The average sales per record is $500.",
+        "No major anomalies were detected, suggesting stable performance across the selected data.",
+    ]
+
+
+# --- CSV download -------------------------------------------------------------
+
+
+def test_csv_download_neutralises_cells_that_spreadsheets_would_run_as_formulas():
+    """Text cells starting with =, +, - or @ get a leading apostrophe; numbers are left alone."""
+    data = pd.DataFrame(
+        {
+            "note": ["=1+1", "+cmd", "-2", "@SUM(A1)", "plain", "a=b"],
+            "sales": [-5, 1, 2, 3, 4, 5],
+        }
+    )
+
+    lines = analytics.to_safe_csv(data).decode("utf-8").splitlines()
+
+    assert lines == [
+        "note,sales",
+        "'=1+1,-5",
+        "'+cmd,1",
+        "'-2,2",
+        "'@SUM(A1),3",
+        "plain,4",
+        "a=b,5",
+    ]
