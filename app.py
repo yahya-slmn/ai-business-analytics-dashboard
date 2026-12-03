@@ -3,8 +3,7 @@ import pandas as pd
 import plotly.express as px
 
 from analytics import (
-    ANOMALY_RULE,
-    anomaly_fences,
+    anomaly_caption,
     build_insights,
     find_anomalies,
     format_number,
@@ -514,13 +513,10 @@ st.divider()
 # ANOMALY DETECTION
 st.subheader("Anomaly Detection")
 
-low_fence, high_fence = anomaly_fences(filtered_df[selected_value])
-anomalies = find_anomalies(filtered_df, selected_value)
+anomaly_result = find_anomalies(filtered_df, selected_value)
+anomalies = anomaly_result.rows
 
-st.caption(
-    f"{ANOMALY_RULE} For {selected_value.lower()} in the current selection that means "
-    f"below {format_number(low_fence)} or above {format_number(high_fence)}."
-)
+st.caption(anomaly_caption(selected_value, anomaly_result.low, anomaly_result.high))
 
 if not anomalies.empty:
     st.warning(f"{len(anomalies)} potential anomalies detected.")

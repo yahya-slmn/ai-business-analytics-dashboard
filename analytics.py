@@ -4,6 +4,8 @@ Nothing here imports Streamlit, so the rules can be tested on their own (see tes
 """
 from __future__ import annotations
 
+from typing import NamedTuple
+
 import pandas as pd
 
 
@@ -43,10 +45,35 @@ def anomaly_fences(values: pd.Series) -> tuple[float, float]:
     return q1 - 1.5 * iqr, q3 + 1.5 * iqr
 
 
-def find_anomalies(df: pd.DataFrame, column: str) -> pd.DataFrame:
-    """Return the rows of df whose value in column lies outside anomaly_fences."""
+class AnomalyResult(NamedTuple):
+    """The flagged rows and the limits they were flagged with."""
+
+    rows: pd.DataFrame
+    low: float
+    high: float
+
+
+def find_anomalies(df: pd.DataFrame, column: str) -> AnomalyResult:
+    """Return the rows of df whose value in column lies strictly outside anomaly_fences, and the fences.
+
+    With no values in column the fences are NaN and no row is flagged.
+    """
     low, high = anomaly_fences(df[column])
-    return df[(df[column] > high) | (df[column] < low)]
+    rows = df[(df[column] > high) | (df[column] < low)]
+    return AnomalyResult(rows=rows, low=low, high=high)
+
+
+def anomaly_caption(metric: str, low: float, high: float) -> str:
+    """The rule plus this selection's limits, as plain numbers with two decimals (no currency sign)."""
+    if pd.isna(low) or pd.isna(high):
+        return (
+            f"{ANOMALY_RULE} There are no {metric.lower()} values in the current selection, "
+            "so no limits apply and no row is flagged."
+        )
+    return (
+        f"{ANOMALY_RULE} For {metric.lower()} in the current selection that means "
+        f"below {low:,.2f} or above {high:,.2f}."
+    )
 
 
 def trend_insight(values: pd.Series, metric: str) -> str | None:
