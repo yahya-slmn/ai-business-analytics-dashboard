@@ -82,12 +82,14 @@ ai-business-analytics-dashboard/
 │   └── 06_business_insights.png
 │
 ├── tests/
-│   └── test_analytics.py
+│   ├── test_analytics.py
+│   └── test_app_smoke.py
 │
 ├── app.py
 ├── analytics.py
 ├── pytest.ini
 ├── requirements.txt
+├── requirements-dev.txt
 ├── .gitignore
 └── README.md
 ```
@@ -222,10 +224,10 @@ http://localhost:8501
 
 ## 5. Run the Tests
 
-The anomaly and insight rules live in `analytics.py` and are tested in `tests/`.
+The anomaly, formatting, insight and download rules live in `analytics.py` and are tested in `tests/`, together with a smoke test that runs `app.py` headless on the sample dataset.
 
 ```bash
-pip install pytest==9.2.0
+pip install -r requirements-dev.txt
 python -m pytest
 ```
 
