@@ -200,7 +200,7 @@ cd ai-business-analytics-dashboard
 
 ## 3. Install Requirements
 
-Python 3.11 or newer is required (the pinned Streamlit and pandas versions need it).
+Python 3.11 or newer; Streamlit Cloud must be set to 3.11 in the app's settings. (The pinned Streamlit and pandas versions need 3.11 or newer.)
 
 ```bash
 pip install -r requirements.txt
