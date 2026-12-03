@@ -230,7 +230,7 @@ priority_metrics = [
 kpi_options = priority_metrics if priority_metrics else numeric_cols
 
 categorical_cols = [
-    col for col in df.select_dtypes(include=["object"]).columns.tolist()
+    col for col in df.select_dtypes(include=["object", "string"]).columns.tolist()
     if col not in date_cols
 ]
 
