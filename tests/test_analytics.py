@@ -34,6 +34,23 @@ def test_flat_data_has_no_anomalies():
     assert analytics.find_anomalies(flat, "Sales").empty
 
 
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        (-8_140, "-$8.14K"),
+        (-1_500_000, "-$1.50M"),
+        (-2_000_000_000, "-$2.00B"),
+        (-250, "-$250"),
+        (-0.4, "$0"),
+        (8_140, "$8.14K"),
+        (250, "$250"),
+    ],
+)
+def test_negative_amounts_put_the_minus_sign_before_the_dollar(value, expected):
+    """A negative limit reads "-$8.14K", not "$-8.14K"; a value that rounds to $0 has no sign."""
+    assert analytics.format_number(value) == expected
+
+
 def test_insight_sentence_for_a_rising_series():
     """First month 100, last month 200: a 100% increase."""
     sentence = analytics.trend_insight(pd.Series([100.0, 150.0, 200.0]), "sales")
