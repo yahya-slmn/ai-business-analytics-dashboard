@@ -12,7 +12,7 @@ from analytics import (
 
 # PAGE CONFIG
 st.set_page_config(
-    page_title="AI Business Analytics Dashboard",
+    page_title="Business Analytics Dashboard",
     page_icon="📊",
     layout="wide"
 )
@@ -146,7 +146,7 @@ st.markdown(
 )
 
 # TITLE
-st.title("AI-Powered Business Analytics Dashboard")
+st.title("Business Analytics Dashboard")
 st.write(
     "Analyze sales and profit performance with interactive KPIs, trends, category analysis, and business insights."
 )
@@ -541,7 +541,7 @@ else:
 st.divider()
 
 # BUSINESS INSIGHTS
-st.subheader("AI-Style Business Insights")
+st.subheader("Business Insights (rule-based)")
 
 insights = build_insights(
     metric=selected_value,
@@ -593,7 +593,7 @@ st.markdown(
         background: rgba(15,23,42,0.35);
         border-radius: 12px;
     ">
-        Built with ❤️ using Streamlit & Plotly <br>
+        Business Analytics Dashboard · Built with ❤️ using Streamlit & Plotly <br>
         <span style="
             color:#2d8ab8;
             font-weight:700;
