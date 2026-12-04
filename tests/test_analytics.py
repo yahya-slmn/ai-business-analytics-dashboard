@@ -2,6 +2,8 @@
 
 Run from the repository root:  python -m pytest
 """
+import csv
+import io
 import math
 
 import pandas as pd
@@ -64,10 +66,15 @@ def test_a_value_exactly_on_a_limit_is_not_flagged():
 
 
 def test_find_anomalies_returns_the_limits_it_flagged_with():
-    """The caption and the table must use the same numbers, so find_anomalies returns its limits."""
+    """The caption and the table must use the same numbers, so find_anomalies returns its limits.
+
+    Known series: Q1 = 14, Q3 = 22, IQR = 8, so the limits are exactly 2 and 34 and only 100 is outside.
+    """
     result = analytics.find_anomalies(pd.DataFrame({"Sales": KNOWN_SERIES}), "Sales")
 
-    assert (result.low, result.high) == analytics.anomaly_fences(KNOWN_SERIES)
+    assert result.low == pytest.approx(2.0)
+    assert result.high == pytest.approx(34.0)
+    assert result.rows["Sales"].tolist() == [100.0]
 
 
 # --- Anomaly caption --------------------------------------------------------
@@ -81,6 +88,19 @@ def test_caption_shows_plain_limits_with_two_decimals_and_no_dollar():
         "For sales in the current selection that means below -8,140.46 or above 2.40."
     )
     assert "$" not in caption
+
+
+@pytest.mark.parametrize(
+    "low, high",
+    [(-math.inf, math.inf), (250.0, math.inf), (math.nan, math.inf)],
+    ids=["both infinite", "high infinite", "nan and infinite"],
+)
+def test_caption_never_shows_infinite_or_nan_limits(low, high):
+    """Infinite values in the data can make a limit infinite; the caption must not read "inf" or "nan"."""
+    caption = analytics.anomaly_caption("Sales", low, high).lower()
+
+    assert "inf" not in caption.replace("infinite", "")
+    assert "nan" not in caption
 
 
 # --- All-empty KPI column ---------------------------------------------------
@@ -145,6 +165,12 @@ def test_rounding_up_to_1000_moves_to_the_next_unit(value, expected):
     assert analytics.format_number(value) == expected
 
 
+@pytest.mark.parametrize("value", [math.inf, -math.inf], ids=["inf", "-inf"])
+def test_infinity_shows_n_a_instead_of_crashing(value):
+    """An uploaded "inf" makes totals infinite; round(inf) raised OverflowError and stopped the app."""
+    assert analytics.format_number(value) == "n/a"
+
+
 # --- Trend sentence -----------------------------------------------------------
 
 
@@ -177,6 +203,16 @@ def test_insight_sentence_for_a_flat_start_and_end():
 def test_no_trend_sentence_without_two_months_or_with_a_zero_start(values):
     """A change in percent needs two months and a non-zero first month."""
     assert analytics.trend_insight(pd.Series(values, dtype=float), "sales") is None
+
+
+@pytest.mark.parametrize(
+    "values",
+    [[100.0, math.inf], [math.inf, 100.0], [100.0, -math.inf]],
+    ids=["infinite last month", "infinite first month", "minus infinite last month"],
+)
+def test_no_trend_sentence_when_a_month_is_infinite(values):
+    """An infinite month gives no meaningful change; the sentence must not read "increased by inf%"."""
+    assert analytics.trend_insight(pd.Series(values), "sales") is None
 
 
 # --- build_insights -----------------------------------------------------------
@@ -218,6 +254,11 @@ def test_build_insights_without_categories_trend_or_anomalies():
 # --- CSV download -------------------------------------------------------------
 
 
+def read_back(csv_bytes):
+    """Parse CSV bytes the way a spreadsheet import would see the cells (quoted CR/tab kept)."""
+    return list(csv.reader(io.StringIO(csv_bytes.decode("utf-8"), newline="")))
+
+
 def test_csv_download_neutralises_cells_that_spreadsheets_would_run_as_formulas():
     """Text cells starting with =, +, - or @ get a leading apostrophe; numbers are left alone."""
     data = pd.DataFrame(
@@ -227,14 +268,48 @@ def test_csv_download_neutralises_cells_that_spreadsheets_would_run_as_formulas(
         }
     )
 
-    lines = analytics.to_safe_csv(data).decode("utf-8").splitlines()
+    assert read_back(analytics.to_safe_csv(data)) == [
+        ["note", "sales"],
+        ["'=1+1", "-5"],
+        ["'+cmd", "1"],
+        ["'-2", "2"],
+        ["'@SUM(A1)", "3"],
+        ["plain", "4"],
+        ["a=b", "5"],
+    ]
 
-    assert lines == [
-        "note,sales",
-        "'=1+1,-5",
-        "'+cmd,1",
-        "'-2,2",
-        "'@SUM(A1),3",
-        "plain,4",
-        "a=b,5",
+
+@pytest.mark.parametrize(
+    "cell",
+    ["\t=1+1", "\r=1+1", "＝1+1", "＋cmd", "－2", "＠SUM(A1)"],
+    ids=["tab", "carriage return", "full-width =", "full-width +", "full-width -", "full-width @"],
+)
+def test_csv_download_also_neutralises_tab_cr_and_full_width_starts(cell):
+    """Tab, carriage return and the full-width ＝ ＋ － ＠ can also start a formula in some spreadsheets."""
+    data = pd.DataFrame({"note": [cell], "sales": [1]})
+
+    assert read_back(analytics.to_safe_csv(data))[1] == ["'" + cell, "1"]
+
+
+def test_csv_download_neutralises_formula_like_column_headers():
+    """Headers come from the uploaded file too, so they get the same treatment as cells."""
+    data = pd.DataFrame({"=1+1": ["a"], "＠cmd": ["b"], "\tx": ["c"], "sales": [1]})
+
+    assert read_back(analytics.to_safe_csv(data))[0] == ["'=1+1", "'＠cmd", "'\tx", "sales"]
+
+
+def test_csv_download_leaves_date_and_number_columns_unchanged():
+    """Only text is touched: negative numbers stay numbers and dates keep their ISO form."""
+    data = pd.DataFrame(
+        {
+            "date": pd.to_datetime(["2024-01-05", "2024-02-05"]),
+            "sales": [-5, 12],
+            "profit": [-1.5, 2.25],
+        }
+    )
+
+    assert read_back(analytics.to_safe_csv(data)) == [
+        ["date", "sales", "profit"],
+        ["2024-01-05", "-5", "-1.5"],
+        ["2024-02-05", "12", "2.25"],
     ]
