@@ -77,6 +77,21 @@ def test_find_anomalies_returns_the_limits_it_flagged_with():
     assert result.rows["Sales"].tolist() == [100.0]
 
 
+def test_one_infinite_value_outside_finite_limits_is_flagged():
+    """One inf among 1..9 does not reach the quartiles: the limits stay finite and only the inf row is flagged.
+
+    Q1 = 3.25, Q3 = 7.75, IQR = 4.5, so the limits are -3.5 and 14.5.
+    """
+    data = pd.DataFrame({"Sales": [1.0, 2, 3, 4, 5, 6, 7, 8, 9, math.inf]})
+
+    result = analytics.find_anomalies(data, "Sales")
+
+    assert result.low == pytest.approx(-3.5)
+    assert result.high == pytest.approx(14.5)
+    assert result.rows.index.tolist() == [9]
+    assert result.rows["Sales"].tolist() == [math.inf]
+
+
 # --- Anomaly caption --------------------------------------------------------
 
 
@@ -296,6 +311,20 @@ def test_csv_download_neutralises_formula_like_column_headers():
     data = pd.DataFrame({"=1+1": ["a"], "＠cmd": ["b"], "\tx": ["c"], "sales": [1]})
 
     assert read_back(analytics.to_safe_csv(data))[0] == ["'=1+1", "'＠cmd", "'\tx", "sales"]
+
+
+def test_csv_download_quotes_every_text_cell_and_leaves_numbers_bare():
+    """A spreadsheet that splits on ";" would read x;=1+1 unquoted as two cells, the second a formula.
+
+    Every text cell and header is quoted; numbers stay unquoted so they open as numbers.
+    """
+    data = pd.DataFrame({"region": ["x;=1+1", "plain"], "sales": [1, -2], "profit": [0.5, -1.25]})
+
+    assert analytics.to_safe_csv(data).decode("utf-8").splitlines() == [
+        '"region","sales","profit"',
+        '"x;=1+1",1,0.5',
+        '"plain",-2,-1.25',
+    ]
 
 
 def test_csv_download_leaves_date_and_number_columns_unchanged():
