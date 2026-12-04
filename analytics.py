@@ -92,20 +92,28 @@ def anomaly_caption(metric: str, low: float, high: float) -> str:
     )
 
 
-FORMULA_PREFIXES = ("=", "+", "-", "@")
+# Characters that can make a spreadsheet treat a cell as a formula: = + - @, tab,
+# carriage return, and the full-width ＝ ＋ － ＠.
+FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "＝", "＋", "－", "＠")
+
+
+def neutralise_formula(value):
+    """Prefix a text value that starts like a formula with an apostrophe; leave anything else as it is."""
+    if isinstance(value, str) and value.startswith(FORMULA_PREFIXES):
+        return f"'{value}"
+    return value
 
 
 def to_safe_csv(df: pd.DataFrame) -> bytes:
-    """CSV bytes in which text cells starting with =, +, - or @ get a leading apostrophe.
+    """CSV bytes in which text cells and headers that start like a formula get a leading apostrophe.
 
     Spreadsheets would otherwise run such a cell as a formula. Number and date
     columns are left as they are, so -5 stays a number.
     """
     safe = df.copy()
     for column in safe.select_dtypes(include=["object", "string"]).columns:
-        safe[column] = safe[column].map(
-            lambda cell: f"'{cell}" if isinstance(cell, str) and cell.startswith(FORMULA_PREFIXES) else cell
-        )
+        safe[column] = safe[column].map(neutralise_formula)
+    safe.columns = [neutralise_formula(column) for column in safe.columns]
     return safe.to_csv(index=False).encode("utf-8")
 
 
