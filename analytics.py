@@ -166,7 +166,7 @@ def to_safe_csv(df: pd.DataFrame) -> bytes:
     after a ;, tab or line break, get an apostrophe there (see neutralise_formula). Every text
     cell and header is quoted, so commas, quotes and line breaks stay inside their
     cell when the file is read as comma-separated. Numbers stay unquoted, so -5
-    stays a number. The byte-order mark makes Excel read the file as UTF-8.
+    stays a number. The byte-order mark makes spreadsheet programs read the file as UTF-8.
     """
     safe = df.copy()
     for column in safe.select_dtypes(include=["object", "string"]).columns:

@@ -435,7 +435,7 @@ def read_back(csv_bytes, delimiter=","):
 
 
 def test_csv_download_starts_with_a_utf8_byte_order_mark():
-    """Excel on Windows reads a UTF-8 file without a BOM in the local code page and garbles ＝, accents, Arabic."""
+    """Spreadsheet programs may read a UTF-8 file without a BOM in the local code page and garble ＝, accents, Arabic."""
     data = pd.DataFrame({"note": ["＝1+1", "café"], "sales": [1, 2]})
 
     csv_bytes = analytics.to_safe_csv(data)
