@@ -76,9 +76,14 @@ def find_anomalies(df: pd.DataFrame, column: str) -> AnomalyResult:
     return AnomalyResult(rows=rows, low=low, high=high)
 
 
+def is_finite_number(value: float) -> bool:
+    """True for a real number (not NaN, not infinite)."""
+    return not pd.isna(value) and math.isfinite(value)
+
+
 def limits_are_finite(low: float, high: float) -> bool:
     """True when both limits are real numbers (not NaN, not infinite)."""
-    return not (pd.isna(low) or pd.isna(high)) and math.isfinite(low) and math.isfinite(high)
+    return is_finite_number(low) and is_finite_number(high)
 
 
 def anomaly_caption(metric: str, low: float, high: float) -> str:
@@ -86,12 +91,18 @@ def anomaly_caption(metric: str, low: float, high: float) -> str:
     if not limits_are_finite(low, high):
         return (
             f"{ANOMALY_RULE} No limits can be computed for {metric.lower()} in the current selection "
-            "(it has no values, or infinite ones), so no row is flagged."
+            "because it has no values or too many infinite values (inf), so the anomaly check did not run."
         )
     return (
         f"{ANOMALY_RULE} For {metric.lower()} in the current selection that means "
         f"below {low:,.2f} or above {high:,.2f}."
     )
+
+
+def anomaly_count_message(count: int) -> str:
+    """"1 potential anomaly detected." / "3 potential anomalies detected."."""
+    noun = "anomaly" if count == 1 else "anomalies"
+    return f"{count} potential {noun} detected."
 
 
 # Characters that can make a spreadsheet treat a cell as a formula: = + - @, tab,
@@ -153,12 +164,26 @@ def build_insights(
     category_col: str | None = None,
     trend_values: pd.Series | None = None,
     anomaly_count: int = 0,
+    anomaly_check_ran: bool = True,
 ) -> list[str]:
-    """Build the list of rule-based insight sentences shown in the dashboard."""
-    insights = [
-        f"Total {metric.lower()} reached {format_number(total)} across the selected dataset.",
-        f"The average {metric.lower()} per record is {format_number(average)}.",
-    ]
+    """Build the list of rule-based insight sentences shown in the dashboard.
+
+    A sentence whose number is missing or infinite is left out, and one sentence
+    says why, so no insight reads "reached n/a". When the anomaly check could not
+    run (no finite limits), the last sentence says so instead of claiming none.
+    """
+    insights = []
+    left_out = False
+
+    def add(value: float, sentence: str) -> None:
+        nonlocal left_out
+        if is_finite_number(value):
+            insights.append(sentence)
+        else:
+            left_out = True
+
+    add(total, f"Total {metric.lower()} reached {format_number(total)} across the selected dataset.")
+    add(average, f"The average {metric.lower()} per record is {format_number(average)}.")
 
     if category_summary is not None and not category_summary.empty:
         top_category = category_summary.iloc[0][category_col]
@@ -167,11 +192,19 @@ def build_insights(
         bottom_category = category_summary.iloc[-1][category_col]
         bottom_value = category_summary.iloc[-1][metric]
 
-        insights.append(
-            f"The top-performing {category_col.lower()} is {top_category}, generating {format_number(top_value)}."
+        add(
+            top_value,
+            f"The top-performing {category_col.lower()} is {top_category}, generating {format_number(top_value)}.",
         )
+        add(
+            bottom_value,
+            f"The lowest-performing {category_col.lower()} is {bottom_category}, generating {format_number(bottom_value)}.",
+        )
+
+    if left_out:
         insights.append(
-            f"The lowest-performing {category_col.lower()} is {bottom_category}, generating {format_number(bottom_value)}."
+            f"Some {metric.lower()} values in the current selection are infinite or missing, "
+            "so totals and averages can't be stated."
         )
 
     if trend_values is not None:
@@ -179,7 +212,9 @@ def build_insights(
         if trend_sentence is not None:
             insights.append(trend_sentence)
 
-    if anomaly_count > 0:
+    if not anomaly_check_ran:
+        insights.append(f"Anomalies could not be checked for {metric.lower()} in the current selection.")
+    elif anomaly_count > 0:
         insights.append(
             "Anomaly records were detected and may require additional business review."
         )

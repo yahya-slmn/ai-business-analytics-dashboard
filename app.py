@@ -1,14 +1,15 @@
-import math
-
 import streamlit as st
 import pandas as pd
 import plotly.express as px
 
 from analytics import (
     anomaly_caption,
+    anomaly_count_message,
     build_insights,
     find_anomalies,
     format_number,
+    is_finite_number,
+    limits_are_finite,
     to_safe_csv,
 )
 
@@ -305,7 +306,8 @@ if date_col:
 # KPI OVERVIEW
 st.subheader("Executive KPI Overview")
 
-total_value = filtered_df[selected_value].sum()
+# min_count=1: a column with no values sums to "no value" (n/a), not to 0.
+total_value = filtered_df[selected_value].sum(min_count=1)
 avg_value = filtered_df[selected_value].mean()
 max_value = filtered_df[selected_value].max()
 records_count = filtered_df.shape[0]
@@ -316,35 +318,46 @@ profit_col = next((c for c in numeric_cols if c.lower() == "profit"), None)
 profit_margin = None
 
 if sales_col and profit_col:
-    sales_total = filtered_df[sales_col].sum()
-    profit_total = filtered_df[profit_col].sum()
+    sales_total = filtered_df[sales_col].sum(min_count=1)
+    profit_total = filtered_df[profit_col].sum(min_count=1)
 
-    # Infinite totals (an uploaded "inf") give no meaningful margin; show the record count instead.
-    if sales_total != 0 and math.isfinite(sales_total) and math.isfinite(profit_total):
+    # Empty or infinite totals (an uploaded "inf") give no meaningful margin: the card shows n/a.
+    if is_finite_number(sales_total) and is_finite_number(profit_total) and sales_total != 0:
         profit_margin = (profit_total / sales_total) * 100
+
+NO_VALUE_HELP = "No value: the column is empty or contains infinite values (inf) in this selection."
+
+
+def kpi_card(column, label, value):
+    """A KPI card; when the value can't be shown, the card says why in its help text."""
+    column.metric(
+        label,
+        format_number(value),
+        help=None if is_finite_number(value) else NO_VALUE_HELP,
+    )
+
 
 col1, col2, col3, col4 = st.columns(4)
 
-col1.metric(
-    f"Total {selected_value.title()}",
-    format_number(total_value)
-)
+kpi_card(col1, f"Total {selected_value.title()}", total_value)
+kpi_card(col2, f"Average {selected_value.title()}", avg_value)
+kpi_card(col3, f"Highest {selected_value.title()}", max_value)
 
-col2.metric(
-    f"Average {selected_value.title()}",
-    format_number(avg_value)
-)
-
-col3.metric(
-    f"Highest {selected_value.title()}",
-    format_number(max_value)
-)
-
-if profit_margin is not None:
-    col4.metric(
-        "Profit Margin",
-        f"{profit_margin:.2f}%"
-    )
+if sales_col and profit_col:
+    if profit_margin is not None:
+        col4.metric(
+            "Profit Margin",
+            f"{profit_margin:.2f}%"
+        )
+    else:
+        col4.metric(
+            "Profit Margin",
+            "n/a",
+            help=(
+                "Can't be computed: total sales is 0, or total sales or profit is empty or infinite "
+                "in this selection."
+            ),
+        )
 else:
     col4.metric(
         "Records",
@@ -379,7 +392,7 @@ if date_col:
 
     trend_df = (
         trend_df.groupby("Month")[selected_value]
-        .sum()
+        .sum(min_count=1)
         .reset_index()
     )
 
@@ -443,7 +456,7 @@ if categorical_cols:
 
     category_summary = (
         filtered_df.groupby(selected_category)[selected_value]
-        .sum()
+        .sum(min_count=1)
         .reset_index()
         .sort_values(by=selected_value, ascending=False)
     )
@@ -519,11 +532,17 @@ st.subheader("Anomaly Detection")
 
 anomaly_result = find_anomalies(filtered_df, selected_value)
 anomalies = anomaly_result.rows
+anomaly_check_ran = limits_are_finite(anomaly_result.low, anomaly_result.high)
 
 st.caption(anomaly_caption(selected_value, anomaly_result.low, anomaly_result.high))
 
-if not anomalies.empty:
-    st.warning(f"{len(anomalies)} potential anomalies detected.")
+if not anomaly_check_ran:
+    st.info(
+        f"Anomaly check not run: no limits can be computed for {selected_value.lower()} in this selection."
+    )
+
+elif not anomalies.empty:
+    st.warning(anomaly_count_message(len(anomalies)))
 
     anomalies_display = anomalies.copy()
 
@@ -551,6 +570,7 @@ insights = build_insights(
     category_col=selected_category,
     trend_values=trend_df[selected_value] if trend_df is not None else None,
     anomaly_count=len(anomalies),
+    anomaly_check_ran=anomaly_check_ran,
 )
 
 for insight in insights:
