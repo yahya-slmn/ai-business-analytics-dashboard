@@ -5,6 +5,8 @@ Run from the repository root:  python -m pytest
 import csv
 import io
 import math
+import tomllib
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -95,27 +97,62 @@ def test_one_infinite_value_outside_finite_limits_is_flagged():
 # --- Anomaly caption --------------------------------------------------------
 
 
-def test_caption_shows_plain_limits_with_two_decimals_and_no_dollar():
-    """2.4 must not be rounded to "$2": a row of 2.2 is below it and gets flagged."""
+def test_caption_shows_plain_limits_with_two_decimals_no_dollar_and_a_true_minus_sign():
+    """2.4 must not be rounded to "$2": a row of 2.2 is below it and gets flagged.
+
+    A negative limit uses the minus sign (−), as the rule text does, not a hyphen.
+    """
     caption = analytics.anomaly_caption("Sales", -8140.456, 2.4)
 
     assert caption.endswith(
-        "For sales in the current selection that means below -8,140.46 or above 2.40."
+        "For sales in the current selection that means below −8,140.46 or above 2.40."
     )
     assert "$" not in caption
 
 
+def test_caption_notes_when_no_value_can_be_below_a_negative_low_limit():
+    """The sample's low limit is negative while every sale is positive: say only high values can be flagged."""
+    caption = analytics.anomaly_caption("Sales", -8144.0, 36880.0, lowest=120.0)
+
+    assert caption.endswith(
+        "For sales in the current selection that means below −8,144.00 or above 36,880.00. "
+        "No sales value in the current selection is that low, so only high values can be flagged."
+    )
+
+
+@pytest.mark.parametrize(
+    "low, high, lowest",
+    [(-10.0, 50.0, -20.0), (2.0, 34.0, 10.0), (-10.0, 50.0, None)],
+    ids=["a value is below the low limit", "low limit is not negative", "lowest not given"],
+)
+def test_caption_has_no_low_limit_note_when_it_would_not_hold(low, high, lowest):
+    caption = analytics.anomaly_caption("Sales", low, high, lowest=lowest)
+
+    assert caption.endswith(f"above {high:,.2f}.")
+    assert "only high values" not in caption
+
+
 @pytest.mark.parametrize(
     "low, high",
-    [(-math.inf, math.inf), (250.0, math.inf), (math.nan, math.inf)],
-    ids=["both infinite", "high infinite", "nan and infinite"],
+    [(-math.inf, math.inf), (250.0, math.inf), (math.nan, math.inf), (math.nan, math.nan)],
+    ids=["both infinite", "high infinite", "nan and infinite", "no values"],
 )
-def test_caption_never_shows_infinite_or_nan_limits(low, high):
-    """Infinite values in the data can make a limit infinite; the caption must not read "inf" or "nan"."""
-    caption = analytics.anomaly_caption("Sales", low, high).lower()
+def test_caption_says_the_check_did_not_run_when_limits_are_not_finite(low, high):
+    """No "inf" or "nan" as a number: the caption gives the reason and says the check did not run."""
+    caption = analytics.anomaly_caption("Sales", low, high)
 
-    assert "inf" not in caption.replace("infinite", "")
-    assert "nan" not in caption
+    assert caption == (
+        f"{analytics.ANOMALY_RULE} No limits can be computed for sales in the current selection "
+        "because it has no values or too many infinite values (inf), so the anomaly check did not run."
+    )
+
+
+@pytest.mark.parametrize(
+    "count, message",
+    [(1, "1 potential anomaly detected."), (2, "2 potential anomalies detected."), (85, "85 potential anomalies detected.")],
+)
+def test_anomaly_count_message_uses_singular_for_one(count, message):
+    assert analytics.anomaly_count_message(count) == message
 
 
 # --- All-empty KPI column ---------------------------------------------------
@@ -125,14 +162,53 @@ EMPTY_KPI = pd.Series([math.nan] * 5, name="Sales")
 
 
 def test_all_empty_kpi_column_shows_n_a_not_dollar_nan():
-    """A KPI column with no values has no average or maximum; the cards and insights read "n/a", not "$nan"."""
-    insights = analytics.build_insights(
-        metric="Sales", total=EMPTY_KPI.sum(), average=EMPTY_KPI.mean()
-    )
-
+    """A KPI column with no values has no total, average or maximum; the cards read "n/a", not "$nan" or "$0"."""
+    assert analytics.format_number(EMPTY_KPI.sum(min_count=1)) == "n/a"
     assert analytics.format_number(EMPTY_KPI.mean()) == "n/a"
     assert analytics.format_number(EMPTY_KPI.max()) == "n/a"
-    assert all("nan" not in sentence.lower() for sentence in insights)
+
+
+NOT_STATED = (
+    "Some sales values in the current selection are infinite or missing, "
+    "so totals and averages can't be stated."
+)
+
+
+def test_insights_leave_out_sentences_without_a_finite_number():
+    """No "reached n/a" or "generating n/a": those sentences go, and one sentence says why."""
+    summary = pd.DataFrame({"Region": ["South", "East", "North"], "Sales": [math.inf, 400.0, 200.0]})
+
+    insights = analytics.build_insights(
+        metric="Sales",
+        total=math.inf,
+        average=math.nan,
+        category_summary=summary,
+        category_col="Region",
+        anomaly_count=0,
+        anomaly_check_ran=False,
+    )
+
+    assert insights == [
+        "The lowest-performing region is North, generating $200.",
+        NOT_STATED,
+        "Anomalies could not be checked for sales in the current selection.",
+    ]
+
+
+def test_insights_for_an_all_empty_column_state_nothing_as_zero():
+    """sum(min_count=1) of no values is NaN, so no sentence claims sales "reached $0"."""
+    insights = analytics.build_insights(
+        metric="Sales",
+        total=EMPTY_KPI.sum(min_count=1),
+        average=EMPTY_KPI.mean(),
+        anomaly_check_ran=False,
+    )
+
+    assert insights == [
+        NOT_STATED,
+        "Anomalies could not be checked for sales in the current selection.",
+    ]
+    assert all("nan" not in s.lower() and "n/a" not in s and "$0" not in s for s in insights)
 
 
 def test_all_empty_kpi_column_has_no_anomalies_and_no_nan_in_the_caption():
@@ -186,6 +262,45 @@ def test_infinity_shows_n_a_instead_of_crashing(value):
     assert analytics.format_number(value) == "n/a"
 
 
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        (1_500_000_000_000, "$1.50T"),
+        (999_999_999_999, "$1.00T"),
+        (-2_000_000_000_000, "-$2.00T"),
+        (1_500_000_000_000_000, "$1,500.00T"),
+    ],
+)
+def test_trillions_use_a_t_unit(value, expected):
+    """Above $999.99B the value reads $1.50T, not $1500.00B."""
+    assert analytics.format_number(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        (0.15, "0.15"),
+        (250, "250.00"),
+        (999.996, "1.00K"),
+        (1_234, "1.23K"),
+        (-2_500_000, "-2.50M"),
+        (-0.001, "0.00"),
+        (math.nan, "n/a"),
+    ],
+)
+def test_non_money_values_have_no_dollar_sign(value, expected):
+    """A KPI such as quantity is not money: no "$", and small values keep two decimals (0.15, not "$0")."""
+    assert analytics.format_number(value, money=False) == expected
+
+
+@pytest.mark.parametrize(
+    "column, expected",
+    [("Sales", True), ("profit", True), ("PROFIT", True), ("Quantity", False), ("sales_count", False)],
+)
+def test_only_sales_and_profit_are_money(column, expected):
+    assert analytics.is_money_column(column) is expected
+
+
 # --- Trend sentence -----------------------------------------------------------
 
 
@@ -211,6 +326,19 @@ def test_insight_sentence_for_a_flat_start_and_end():
 
 
 @pytest.mark.parametrize(
+    "values, expected",
+    [
+        ([-100.0, 100.0], "Profit increased by 200.00% during the selected period."),
+        ([-100.0, -200.0], "Profit decreased by 100.00% during the selected period."),
+    ],
+    ids=["negative to positive", "more negative"],
+)
+def test_trend_direction_is_right_when_the_first_month_is_negative(values, expected):
+    """-100 to 100 is a rise; dividing by the negative first month used to report a decrease."""
+    assert analytics.trend_insight(pd.Series(values), "profit") == expected
+
+
+@pytest.mark.parametrize(
     "values",
     [[], [100.0], [0.0, 50.0]],
     ids=["no months", "one month", "first month is zero"],
@@ -218,6 +346,11 @@ def test_insight_sentence_for_a_flat_start_and_end():
 def test_no_trend_sentence_without_two_months_or_with_a_zero_start(values):
     """A change in percent needs two months and a non-zero first month."""
     assert analytics.trend_insight(pd.Series(values, dtype=float), "sales") is None
+
+
+def test_no_trend_sentence_when_the_first_month_has_no_value():
+    """A month with no values sums to NaN (min_count=1); no sentence instead of "increased by nan%"."""
+    assert analytics.trend_insight(pd.Series([math.nan, 100.0]), "sales") is None
 
 
 @pytest.mark.parametrize(
@@ -266,12 +399,31 @@ def test_build_insights_without_categories_trend_or_anomalies():
     ]
 
 
+def test_build_insights_for_a_non_money_kpi_have_no_dollar_sign():
+    insights = analytics.build_insights(metric="Quantity", total=1_500.0, average=500.0)
+
+    assert insights[:2] == [
+        "Total quantity reached 1.50K across the selected dataset.",
+        "The average quantity per record is 500.00.",
+    ]
+
+
 # --- CSV download -------------------------------------------------------------
 
 
-def read_back(csv_bytes):
+def read_back(csv_bytes, delimiter=","):
     """Parse CSV bytes the way a spreadsheet import would see the cells (quoted CR/tab kept)."""
-    return list(csv.reader(io.StringIO(csv_bytes.decode("utf-8"), newline="")))
+    return list(csv.reader(io.StringIO(csv_bytes.decode("utf-8-sig"), newline=""), delimiter=delimiter))
+
+
+def test_csv_download_starts_with_a_utf8_byte_order_mark():
+    """Excel on Windows reads a UTF-8 file without a BOM in the local code page and garbles ＝, accents, Arabic."""
+    data = pd.DataFrame({"note": ["＝1+1", "café"], "sales": [1, 2]})
+
+    csv_bytes = analytics.to_safe_csv(data)
+
+    assert csv_bytes.startswith(b"\xef\xbb\xbf")
+    assert read_back(csv_bytes)[1:] == [["'＝1+1", "1"], ["café", "2"]]
 
 
 def test_csv_download_neutralises_cells_that_spreadsheets_would_run_as_formulas():
@@ -314,17 +466,27 @@ def test_csv_download_neutralises_formula_like_column_headers():
 
 
 def test_csv_download_quotes_every_text_cell_and_leaves_numbers_bare():
-    """A spreadsheet that splits on ";" would read x;=1+1 unquoted as two cells, the second a formula.
-
-    Every text cell and header is quoted; numbers stay unquoted so they open as numbers.
-    """
+    """Every text cell and header is quoted; numbers stay unquoted so they open as numbers."""
     data = pd.DataFrame({"region": ["x;=1+1", "plain"], "sales": [1, -2], "profit": [0.5, -1.25]})
 
-    assert analytics.to_safe_csv(data).decode("utf-8").splitlines() == [
+    assert analytics.to_safe_csv(data).decode("utf-8-sig").splitlines() == [
         '"region","sales","profit"',
-        '"x;=1+1",1,0.5',
+        '"x;\'=1+1",1,0.5',
         '"plain",-2,-1.25',
     ]
+
+
+def test_csv_download_neutralises_formula_text_after_a_semicolon_or_tab_in_any_column():
+    """Quoting only helps a cell at the start of a line: in 1,"x;=1+1" a spreadsheet splitting on ";"
+    sees the field =1+1". Text after ; or tab that starts like a formula gets an apostrophe too."""
+    data = pd.DataFrame({"sales": [1, 2], "note": ["x;=1+1", "y\t+cmd"]})
+    csv_bytes = analytics.to_safe_csv(data)
+
+    for delimiter in [";", "\t"]:
+        fields = [field for row in read_back(csv_bytes, delimiter) for field in row]
+        assert not any(field.startswith(analytics.FORMULA_PREFIXES) for field in fields), delimiter
+
+    assert read_back(csv_bytes)[1:] == [["1", "x;'=1+1"], ["2", "y\t'+cmd"]]
 
 
 def test_csv_download_leaves_date_and_number_columns_unchanged():
@@ -342,3 +504,39 @@ def test_csv_download_leaves_date_and_number_columns_unchanged():
         ["2024-01-05", "-5", "-1.5"],
         ["2024-02-05", "12", "2.25"],
     ]
+
+
+# --- Upload limits ------------------------------------------------------------
+
+
+THREE_ROWS = b"region,sales\nNorth,1\nSouth,2\nEast,3\n"
+
+
+def test_uploaded_csv_within_the_row_limit_is_read_whole():
+    data = analytics.read_uploaded_csv(io.BytesIO(THREE_ROWS), max_rows=3)
+
+    assert data["sales"].tolist() == [1, 2, 3]
+
+
+def test_uploaded_csv_past_the_row_limit_is_refused_with_a_clear_message():
+    with pytest.raises(analytics.TooManyRowsError) as refused:
+        analytics.read_uploaded_csv(io.BytesIO(THREE_ROWS), max_rows=2)
+
+    assert str(refused.value) == (
+        "This file has more than 2 rows, which is the most this dashboard reads. "
+        "Upload a smaller file or a filtered extract."
+    )
+
+
+def test_default_row_limit_is_200_000():
+    assert analytics.MAX_UPLOAD_ROWS == 200_000
+
+
+def test_streamlit_config_limits_uploads_to_10_mb():
+    """Streamlit's default is 200 MB; the committed config caps uploads at 10 MB."""
+    config_path = Path(__file__).resolve().parent.parent / ".streamlit" / "config.toml"
+
+    with config_path.open("rb") as config_file:
+        config = tomllib.load(config_file)
+
+    assert config["server"]["maxUploadSize"] == 10
