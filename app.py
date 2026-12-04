@@ -11,7 +11,9 @@ from analytics import (
     is_finite_number,
     is_money_column,
     limits_are_finite,
+    read_uploaded_csv,
     to_safe_csv,
+    TooManyRowsError,
 )
 
 # PAGE CONFIG
@@ -165,7 +167,13 @@ if st.button("Use Sample Business Dataset"):
     st.session_state.df = pd.read_csv("sample_data/business_sales_dataset.csv")
 
 if uploaded_file is not None:
-    st.session_state.df = pd.read_csv(uploaded_file)
+    # Streamlit caps the file at 10 MB (.streamlit/config.toml); this caps the rows.
+    try:
+        st.session_state.df = read_uploaded_csv(uploaded_file)
+    except TooManyRowsError as refused:
+        st.session_state.df = None
+        st.error(str(refused))
+        st.stop()
 
 df = st.session_state.df
 

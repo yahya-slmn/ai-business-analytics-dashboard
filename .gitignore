@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 .env
-.streamlit/
+.streamlit/*
+!.streamlit/config.toml
 .venv/
 .pytest_cache/

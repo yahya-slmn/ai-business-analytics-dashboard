@@ -174,6 +174,28 @@ def to_safe_csv(df: pd.DataFrame) -> bytes:
     return safe.to_csv(index=False, quoting=csv.QUOTE_NONNUMERIC).encode("utf-8-sig")
 
 
+MAX_UPLOAD_ROWS = 200_000
+
+
+class TooManyRowsError(ValueError):
+    """An uploaded CSV has more rows than the dashboard reads."""
+
+
+def read_uploaded_csv(source, max_rows: int | None = None) -> pd.DataFrame:
+    """Read an uploaded CSV, refusing a file with more than max_rows rows (default MAX_UPLOAD_ROWS).
+
+    Only max_rows + 1 rows are read, so a long file is refused without loading it whole.
+    """
+    limit = MAX_UPLOAD_ROWS if max_rows is None else max_rows
+    data = pd.read_csv(source, nrows=limit + 1)
+    if len(data) > limit:
+        raise TooManyRowsError(
+            f"This file has more than {limit:,} rows, which is the most this dashboard reads. "
+            "Upload a smaller file or a filtered extract."
+        )
+    return data
+
+
 def trend_insight(values: pd.Series, metric: str) -> str | None:
     """Describe the change from the first to the last value of a series.
 

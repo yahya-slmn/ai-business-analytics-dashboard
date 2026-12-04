@@ -1,0 +1,5 @@
+# Streamlit settings committed with the app (secrets stay out of git: see .gitignore).
+
+[server]
+# Largest file the uploader accepts, in MB (Streamlit's default is 200).
+maxUploadSize = 10
