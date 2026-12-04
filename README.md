@@ -90,6 +90,9 @@ ai-business-analytics-dashboard/
 │   └── workflows/
 │       └── tests.yml
 │
+├── .streamlit/
+│   └── config.toml
+│
 ├── app.py
 ├── analytics.py
 ├── pytest.ini
@@ -137,7 +140,7 @@ ai-business-analytics-dashboard/
 
 For the selected KPI, over the rows that pass the current filters, the app computes the 25th percentile (Q1), the 75th percentile (Q3) and the interquartile range IQR = Q3 − Q1.
 
-A row is flagged as an anomaly when its value is **below Q1 − 1.5 × IQR** or **above Q3 + 1.5 × IQR**. The app shows the rule and the two limits for the current selection under *Anomaly Detection*.
+A row is flagged as an anomaly when its value is **below Q1 − 1.5 × IQR** or **above Q3 + 1.5 × IQR**. The app shows the rule and the two limits for the current selection, or says that no limits can be computed when the KPI has no values or too many infinite ones.
 
 This replaces an earlier rule (mean ± 1.5 standard deviations) that flagged about 13% of rows even in normally distributed data. On flat data, where every value is the same, nothing is flagged.
 
@@ -205,7 +208,7 @@ cd ai-business-analytics-dashboard
 
 ## 3. Install Requirements
 
-CPython 3.11 only (hashes cover macOS 14+ arm64 and Linux x86_64). Streamlit Cloud must be set to 3.11 in the app's settings. Every package in `requirements.txt` carries a sha256 hash, so pip installs only the exact wheels listed; on another Python version or platform the install stops with a hash error.
+Needs CPython 3.11 on Linux x86_64, or on macOS 14 or newer on Apple silicon (arm64). Every package in `requirements.txt` carries a sha256 hash, so pip installs only the exact files listed; on any other Python version or system, including Windows and Intel Macs, the install stops with a hash error. On Streamlit Cloud, choose Python 3.11 in the app's settings.
 
 ```bash
 pip install -r requirements.txt
@@ -224,6 +227,8 @@ Application will run on:
 ```txt
 http://localhost:8501
 ```
+
+Uploaded files are limited to 10 MB (set in `.streamlit/config.toml`) and 200,000 rows.
 
 ---
 
