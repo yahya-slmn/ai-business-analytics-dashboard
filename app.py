@@ -612,6 +612,11 @@ st.download_button(
     mime="text/csv"
 )
 
+st.caption(
+    "In the download, text that a spreadsheet could run as a formula (a cell starting with "
+    "=, +, -, @ or a tab, or such text right after a ; or a tab) gets a ' in front."
+)
+
 # FOOTER
 st.markdown(
     """

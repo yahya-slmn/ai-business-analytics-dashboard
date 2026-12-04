@@ -447,15 +447,23 @@ def test_csv_download_neutralises_cells_that_spreadsheets_would_run_as_formulas(
 
 
 @pytest.mark.parametrize(
-    "cell",
-    ["\t=1+1", "\r=1+1", "＝1+1", "＋cmd", "－2", "＠SUM(A1)"],
+    "cell, expected",
+    [
+        # The tab also separates: split on tab, '\t=1+1 would leave =1+1 as its own cell.
+        ("\t=1+1", "'\t'=1+1"),
+        ("\r=1+1", "'\r=1+1"),
+        ("＝1+1", "'＝1+1"),
+        ("＋cmd", "'＋cmd"),
+        ("－2", "'－2"),
+        ("＠SUM(A1)", "'＠SUM(A1)"),
+    ],
     ids=["tab", "carriage return", "full-width =", "full-width +", "full-width -", "full-width @"],
 )
-def test_csv_download_also_neutralises_tab_cr_and_full_width_starts(cell):
+def test_csv_download_also_neutralises_tab_cr_and_full_width_starts(cell, expected):
     """Tab, carriage return and the full-width ＝ ＋ － ＠ can also start a formula in some spreadsheets."""
     data = pd.DataFrame({"note": [cell], "sales": [1]})
 
-    assert read_back(analytics.to_safe_csv(data))[1] == ["'" + cell, "1"]
+    assert read_back(analytics.to_safe_csv(data))[1] == [expected, "1"]
 
 
 def test_csv_download_neutralises_formula_like_column_headers():

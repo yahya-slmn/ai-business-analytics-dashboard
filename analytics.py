@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import csv
 import math
+import re
 from typing import NamedTuple
 
 import pandas as pd
@@ -138,25 +139,39 @@ def anomaly_count_message(count: int) -> str:
 FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "＝", "＋", "－", "＠")
 
 
+# A ; or tab followed by a formula character: a spreadsheet that splits columns on
+# ; or tab would start a new cell there, so the text after it needs an apostrophe too.
+FORMULA_AFTER_SEPARATOR = re.compile("([;\t])(?=[" + re.escape("".join(FORMULA_PREFIXES)) + "])")
+
+
 def neutralise_formula(value):
-    """Prefix a text value that starts like a formula with an apostrophe; leave anything else as it is."""
-    if isinstance(value, str) and value.startswith(FORMULA_PREFIXES):
+    """Put an apostrophe before text that a spreadsheet could run as a formula.
+
+    That is text at the start of the value, and text right after a ; or tab
+    (x;=1+1 becomes x;'=1+1). Anything that is not text is left as it is.
+    """
+    if not isinstance(value, str):
+        return value
+    value = FORMULA_AFTER_SEPARATOR.sub(r"\1'", value)
+    if value.startswith(FORMULA_PREFIXES):
         return f"'{value}"
     return value
 
 
 def to_safe_csv(df: pd.DataFrame) -> bytes:
-    """CSV bytes in which text cells and headers that start like a formula get a leading apostrophe.
+    """UTF-8 CSV bytes (with a byte-order mark) that spreadsheets open without running formulas.
 
-    Spreadsheets would otherwise run such a cell as a formula. Every text cell and
-    header is quoted, so a spreadsheet that splits on ";" cannot cut x;=1+1 into
-    a formula cell. Numbers stay unquoted, so -5 stays a number.
+    Text cells and headers that start like a formula, or that have such text right
+    after a ; or tab, get an apostrophe there (see neutralise_formula). Every text
+    cell and header is quoted, so commas, quotes and line breaks stay inside their
+    cell when the file is read as comma-separated. Numbers stay unquoted, so -5
+    stays a number. The byte-order mark makes Excel read the file as UTF-8.
     """
     safe = df.copy()
     for column in safe.select_dtypes(include=["object", "string"]).columns:
         safe[column] = safe[column].map(neutralise_formula)
     safe.columns = [neutralise_formula(column) for column in safe.columns]
-    return safe.to_csv(index=False, quoting=csv.QUOTE_NONNUMERIC).encode("utf-8")
+    return safe.to_csv(index=False, quoting=csv.QUOTE_NONNUMERIC).encode("utf-8-sig")
 
 
 def trend_insight(values: pd.Series, metric: str) -> str | None:
