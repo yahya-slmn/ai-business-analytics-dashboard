@@ -146,7 +146,8 @@ def trend_insight(values: pd.Series, metric: str) -> str | None:
     if not (math.isfinite(first_value) and math.isfinite(last_value)) or first_value == 0:
         return None
 
-    change_pct = ((last_value - first_value) / first_value) * 100
+    # Divide by the size of the first month, so -100 -> 100 reads as a rise, not a fall.
+    change_pct = ((last_value - first_value) / abs(first_value)) * 100
 
     if change_pct > 0:
         return f"{metric.title()} increased by {change_pct:.2f}% during the selected period."
