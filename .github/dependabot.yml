@@ -7,3 +7,22 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+    # Packages that move together arrive in one PR.
+    groups:
+      web-server:
+        patterns: ["starlette", "anyio", "uvicorn", "h11", "python-multipart", "websockets"]
+      json-schema:
+        patterns: ["jsonschema", "jsonschema-specifications", "referencing", "rpds-py", "attrs"]
+      http-client:
+        patterns: ["requests", "urllib3", "idna", "certifi", "charset-normalizer"]
+      templating:
+        patterns: ["jinja2", "markupsafe"]
+      test-tools:
+        patterns: ["pytest", "pluggy", "iniconfig", "pygments"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
