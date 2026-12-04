@@ -11,28 +11,41 @@ from typing import NamedTuple
 import pandas as pd
 
 
-def format_number(value: float) -> str:
-    """Format a money value as $1.23B, $4.56M, $7.89K or $123; negatives as -$7.89K.
+MONEY_COLUMNS = ("sales", "profit")
 
-    No value (NaN) and infinity both read n/a. The unit is chosen after rounding,
-    so 999.6 reads $1.00K (not $1,000) and 999,999 reads $1.00M (not $1000.00K).
+
+def is_money_column(column: str) -> bool:
+    """Only the sales and profit columns are money and get a $ sign."""
+    return column.lower() in MONEY_COLUMNS
+
+
+def format_number(value: float, money: bool = True) -> str:
+    """Format a value as $1.23T, $1.23B, $4.56M, $7.89K or $123; negatives as -$7.89K.
+
+    With money=False there is no $ sign and values below 1,000 keep two decimals
+    (0.15, not 0). No value (NaN) and infinity both read n/a. The unit is chosen
+    after rounding, so 999.6 reads $1.00K (not $1,000) and 999,999 reads $1.00M.
     """
-    if pd.isna(value) or not math.isfinite(value):
+    if not is_finite_number(value):
         return "n/a"
 
+    sign = "$" if money else ""
     magnitude = abs(value)
+    small = round(magnitude) if money else round(magnitude, 2)
 
-    if round(magnitude) < 1_000:
-        text = f"${magnitude:,.0f}"
+    if small < 1_000:
+        text = f"{sign}{magnitude:,.0f}" if money else f"{magnitude:,.2f}"
     elif round(magnitude / 1_000, 2) < 1_000:
-        text = f"${magnitude / 1_000:.2f}K"
+        text = f"{sign}{magnitude / 1_000:.2f}K"
     elif round(magnitude / 1_000_000, 2) < 1_000:
-        text = f"${magnitude / 1_000_000:.2f}M"
+        text = f"{sign}{magnitude / 1_000_000:.2f}M"
+    elif round(magnitude / 1_000_000_000, 2) < 1_000:
+        text = f"{sign}{magnitude / 1_000_000_000:.2f}B"
     else:
-        text = f"${magnitude / 1_000_000_000:.2f}B"
+        text = f"{sign}{magnitude / 1_000_000_000_000:,.2f}T"
 
-    # No sign when the value rounds to $0 (for example -0.4).
-    if value < 0 and text != "$0":
+    # No minus sign when the value rounds to zero (for example -0.4 reads $0).
+    if value < 0 and any(digit in text for digit in "123456789"):
         return f"-{text}"
     return text
 
@@ -86,17 +99,32 @@ def limits_are_finite(low: float, high: float) -> bool:
     return is_finite_number(low) and is_finite_number(high)
 
 
-def anomaly_caption(metric: str, low: float, high: float) -> str:
-    """The rule plus this selection's limits, as plain numbers with two decimals (no currency sign)."""
+def plain_number(value: float) -> str:
+    """Two decimals with thousands separators and a true minus sign (−), as in the rule text."""
+    return f"{value:,.2f}".replace("-", "−")
+
+
+def anomaly_caption(metric: str, low: float, high: float, lowest: float | None = None) -> str:
+    """The rule plus this selection's limits, as plain numbers with two decimals (no currency sign).
+
+    When the low limit is negative and the lowest value in the selection (lowest)
+    lies above it, the caption adds that only high values can be flagged.
+    """
     if not limits_are_finite(low, high):
         return (
             f"{ANOMALY_RULE} No limits can be computed for {metric.lower()} in the current selection "
             "because it has no values or too many infinite values (inf), so the anomaly check did not run."
         )
-    return (
+    caption = (
         f"{ANOMALY_RULE} For {metric.lower()} in the current selection that means "
-        f"below {low:,.2f} or above {high:,.2f}."
+        f"below {plain_number(low)} or above {plain_number(high)}."
     )
+    if low < 0 and lowest is not None and is_finite_number(lowest) and lowest > low:
+        caption += (
+            f" No {metric.lower()} value in the current selection is that low, "
+            "so only high values can be flagged."
+        )
+    return caption
 
 
 def anomaly_count_message(count: int) -> str:
@@ -175,6 +203,10 @@ def build_insights(
     """
     insights = []
     left_out = False
+    money = is_money_column(metric)
+
+    def format_value(value: float) -> str:
+        return format_number(value, money=money)
 
     def add(value: float, sentence: str) -> None:
         nonlocal left_out
@@ -183,8 +215,8 @@ def build_insights(
         else:
             left_out = True
 
-    add(total, f"Total {metric.lower()} reached {format_number(total)} across the selected dataset.")
-    add(average, f"The average {metric.lower()} per record is {format_number(average)}.")
+    add(total, f"Total {metric.lower()} reached {format_value(total)} across the selected dataset.")
+    add(average, f"The average {metric.lower()} per record is {format_value(average)}.")
 
     if category_summary is not None and not category_summary.empty:
         top_category = category_summary.iloc[0][category_col]
@@ -195,11 +227,11 @@ def build_insights(
 
         add(
             top_value,
-            f"The top-performing {category_col.lower()} is {top_category}, generating {format_number(top_value)}.",
+            f"The top-performing {category_col.lower()} is {top_category}, generating {format_value(top_value)}.",
         )
         add(
             bottom_value,
-            f"The lowest-performing {category_col.lower()} is {bottom_category}, generating {format_number(bottom_value)}.",
+            f"The lowest-performing {category_col.lower()} is {bottom_category}, generating {format_value(bottom_value)}.",
         )
 
     if left_out:

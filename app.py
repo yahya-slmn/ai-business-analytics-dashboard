@@ -9,6 +9,7 @@ from analytics import (
     find_anomalies,
     format_number,
     is_finite_number,
+    is_money_column,
     limits_are_finite,
     to_safe_csv,
 )
@@ -327,12 +328,15 @@ if sales_col and profit_col:
 
 NO_VALUE_HELP = "No value: the column is empty or contains infinite values (inf) in this selection."
 
+# Only sales and profit are money; other KPIs (quantity, customers, ...) get no "$".
+money = is_money_column(selected_value)
+
 
 def kpi_card(column, label, value):
     """A KPI card; when the value can't be shown, the card says why in its help text."""
     column.metric(
         label,
-        format_number(value),
+        format_number(value, money=money),
         help=None if is_finite_number(value) else NO_VALUE_HELP,
     )
 
@@ -420,7 +424,7 @@ if date_col:
             )
         ),
         mode="lines+markers+text",
-        text=[format_number(v) for v in trend_df[selected_value]],
+        text=[format_number(v, money=money) for v in trend_df[selected_value]],
         textposition="top center",
         textfont=dict(
             color="#e2e2e2",
@@ -469,7 +473,8 @@ if categorical_cols:
             x=selected_category,
             y=selected_value,
             title=f"{selected_value.title()} by {selected_category.title()}",
-            text_auto=".2s",
+            # Same format as the KPI cards ($2.50K), not Plotly's ".2s" (2.5k, 1.2G).
+            text=[format_number(v, money=money) for v in category_summary[selected_value]],
             template="plotly_dark",
             color_discrete_sequence=["#2d8ab8"]
         )
@@ -534,7 +539,14 @@ anomaly_result = find_anomalies(filtered_df, selected_value)
 anomalies = anomaly_result.rows
 anomaly_check_ran = limits_are_finite(anomaly_result.low, anomaly_result.high)
 
-st.caption(anomaly_caption(selected_value, anomaly_result.low, anomaly_result.high))
+st.caption(
+    anomaly_caption(
+        selected_value,
+        anomaly_result.low,
+        anomaly_result.high,
+        lowest=filtered_df[selected_value].min(),
+    )
+)
 
 if not anomaly_check_ran:
     st.info(
