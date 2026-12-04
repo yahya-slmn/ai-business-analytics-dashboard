@@ -4,6 +4,7 @@ Nothing here imports Streamlit, so the rules can be tested on their own (see tes
 """
 from __future__ import annotations
 
+import csv
 import math
 from typing import NamedTuple
 
@@ -107,14 +108,15 @@ def neutralise_formula(value):
 def to_safe_csv(df: pd.DataFrame) -> bytes:
     """CSV bytes in which text cells and headers that start like a formula get a leading apostrophe.
 
-    Spreadsheets would otherwise run such a cell as a formula. Number and date
-    columns are left as they are, so -5 stays a number.
+    Spreadsheets would otherwise run such a cell as a formula. Every text cell and
+    header is quoted, so a spreadsheet that splits on ";" cannot cut x;=1+1 into
+    a formula cell. Numbers stay unquoted, so -5 stays a number.
     """
     safe = df.copy()
     for column in safe.select_dtypes(include=["object", "string"]).columns:
         safe[column] = safe[column].map(neutralise_formula)
     safe.columns = [neutralise_formula(column) for column in safe.columns]
-    return safe.to_csv(index=False).encode("utf-8")
+    return safe.to_csv(index=False, quoting=csv.QUOTE_NONNUMERIC).encode("utf-8")
 
 
 def trend_insight(values: pd.Series, metric: str) -> str | None:
