@@ -4,18 +4,19 @@ Nothing here imports Streamlit, so the rules can be tested on their own (see tes
 """
 from __future__ import annotations
 
+import math
 from typing import NamedTuple
 
 import pandas as pd
 
 
 def format_number(value: float) -> str:
-    """Format a money value as $1.23B, $4.56M, $7.89K or $123; negatives as -$7.89K; no value as n/a.
+    """Format a money value as $1.23B, $4.56M, $7.89K or $123; negatives as -$7.89K.
 
-    The unit is chosen after rounding, so 999.6 reads $1.00K (not $1,000) and
-    999,999 reads $1.00M (not $1000.00K).
+    No value (NaN) and infinity both read n/a. The unit is chosen after rounding,
+    so 999.6 reads $1.00K (not $1,000) and 999,999 reads $1.00M (not $1000.00K).
     """
-    if pd.isna(value):
+    if pd.isna(value) or not math.isfinite(value):
         return "n/a"
 
     magnitude = abs(value)
@@ -63,19 +64,27 @@ class AnomalyResult(NamedTuple):
 def find_anomalies(df: pd.DataFrame, column: str) -> AnomalyResult:
     """Return the rows of df whose value in column lies strictly outside anomaly_fences, and the fences.
 
-    With no values in column the fences are NaN and no row is flagged.
+    When a limit is not a finite number (no values, or infinite values in column),
+    no limits apply and no row is flagged.
     """
     low, high = anomaly_fences(df[column])
+    if not limits_are_finite(low, high):
+        return AnomalyResult(rows=df.iloc[0:0], low=low, high=high)
     rows = df[(df[column] > high) | (df[column] < low)]
     return AnomalyResult(rows=rows, low=low, high=high)
 
 
+def limits_are_finite(low: float, high: float) -> bool:
+    """True when both limits are real numbers (not NaN, not infinite)."""
+    return not (pd.isna(low) or pd.isna(high)) and math.isfinite(low) and math.isfinite(high)
+
+
 def anomaly_caption(metric: str, low: float, high: float) -> str:
     """The rule plus this selection's limits, as plain numbers with two decimals (no currency sign)."""
-    if pd.isna(low) or pd.isna(high):
+    if not limits_are_finite(low, high):
         return (
-            f"{ANOMALY_RULE} There are no {metric.lower()} values in the current selection, "
-            "so no limits apply and no row is flagged."
+            f"{ANOMALY_RULE} No limits can be computed for {metric.lower()} in the current selection "
+            "(it has no values, or infinite ones), so no row is flagged."
         )
     return (
         f"{ANOMALY_RULE} For {metric.lower()} in the current selection that means "
@@ -103,7 +112,8 @@ def to_safe_csv(df: pd.DataFrame) -> bytes:
 def trend_insight(values: pd.Series, metric: str) -> str | None:
     """Describe the change from the first to the last value of a series.
 
-    Returns None when there are fewer than two values or the first value is 0.
+    Returns None when there are fewer than two values, the first value is 0, or the
+    first or last value is not a finite number (no percentage change can be stated).
     """
     if len(values) < 2:
         return None
@@ -111,7 +121,7 @@ def trend_insight(values: pd.Series, metric: str) -> str | None:
     first_value = values.iloc[0]
     last_value = values.iloc[-1]
 
-    if first_value == 0:
+    if not (math.isfinite(first_value) and math.isfinite(last_value)) or first_value == 0:
         return None
 
     change_pct = ((last_value - first_value) / first_value) * 100

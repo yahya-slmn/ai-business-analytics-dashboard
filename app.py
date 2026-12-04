@@ -1,3 +1,5 @@
+import math
+
 import streamlit as st
 import pandas as pd
 import plotly.express as px
@@ -317,7 +319,8 @@ if sales_col and profit_col:
     sales_total = filtered_df[sales_col].sum()
     profit_total = filtered_df[profit_col].sum()
 
-    if sales_total != 0:
+    # Infinite totals (an uploaded "inf") give no meaningful margin; show the record count instead.
+    if sales_total != 0 and math.isfinite(sales_total) and math.isfinite(profit_total):
         profit_margin = (profit_total / sales_total) * 100
 
 col1, col2, col3, col4 = st.columns(4)
