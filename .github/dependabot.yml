@@ -19,6 +19,19 @@ updates:
         patterns: ["jinja2", "markupsafe"]
       test-tools:
         patterns: ["pytest", "pluggy", "iniconfig", "pygments"]
+    # Streamlit 1.67 caps these below their next major version (pyarrow<27, pillow<14,
+    # protobuf<8, websockets<18, altair<7), so a major update could not install.
+    ignore:
+      - dependency-name: "pyarrow"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "pillow"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "protobuf"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "websockets"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "altair"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
