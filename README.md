@@ -203,7 +203,7 @@ cd ai-business-analytics-dashboard
 
 ## 3. Install Requirements
 
-Python 3.11 or newer; Streamlit Cloud must be set to 3.11 in the app's settings. (The pinned Streamlit and pandas versions need 3.11 or newer.)
+CPython 3.11 only (hashes cover macOS 14+ arm64 and Linux x86_64). Streamlit Cloud must be set to 3.11 in the app's settings. Every package in `requirements.txt` carries a sha256 hash, so pip installs only the exact wheels listed; on another Python version or platform the install stops with a hash error.
 
 ```bash
 pip install -r requirements.txt

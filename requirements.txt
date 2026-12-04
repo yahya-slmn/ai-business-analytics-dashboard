@@ -1,6 +1,6 @@
 # Exact versions tested locally (Python 3.11), all uploaded to PyPI before 2026-11-26.
 # Direct dependencies: streamlit, pandas, plotly. The rest are their dependencies.
-# Needs Python 3.11 or newer.
+# CPython 3.11 only (hashes cover macOS 14+ arm64 and Linux x86_64).
 altair==6.3.0 \
     --hash=sha256:7defb6ca730676dfc99a299768e2769f51585fcb3dc960ea71aacc368929d65e
 anyio==4.16.0 \
@@ -79,5 +79,6 @@ websockets==17.4 \
     --hash=sha256:b8451f31ae24620cc9372acd2728d87922f2bb0cae3fa57aed68b152844cdf08 \
     --hash=sha256:cebad8f4796248b91fc2168515e507e5cb6b663a32befd09f3b1e7920acdcb1a
 # All systems except macOS (Streamlit requires it there; Streamlit Community Cloud runs Linux).
+# Never installed or tested on macOS; its hash covers the Linux x86_64 wheel.
 watchdog==7.1.1; platform_system != "Darwin" \
     --hash=sha256:32b4c6b7fa0700782756b9faf868071c2a95249bbce48df5c3e0840b98fe8af5

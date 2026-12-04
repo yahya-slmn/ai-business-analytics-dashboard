@@ -1,5 +1,7 @@
 # Test tools on top of the app's pinned packages. Same versions as the tested .venv,
 # all uploaded to PyPI before 2026-11-26. pytest's other dependency, packaging, is in requirements.txt.
+# On Windows pytest also needs colorama, which isn't pinned here (and the hashes cover only
+# macOS 14+ arm64 and Linux x86_64, CPython 3.11).
 -r requirements.txt
 iniconfig==2.3.1 \
     --hash=sha256:9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7
