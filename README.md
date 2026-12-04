@@ -85,6 +85,9 @@ ai-business-analytics-dashboard/
 │   ├── test_analytics.py
 │   └── test_app_smoke.py
 │
+├── .github/
+│   └── dependabot.yml
+│
 ├── app.py
 ├── analytics.py
 ├── pytest.ini
