@@ -195,6 +195,24 @@ def test_insights_leave_out_sentences_without_a_finite_number():
     ]
 
 
+def test_one_empty_category_does_not_hide_the_lowest_or_contradict_the_total():
+    """Total 600 is real and West has no values: South is still named lowest, and nothing says
+    the total "can't be stated" right after stating it."""
+    summary = pd.DataFrame({"Region": ["North", "South", "West"], "Sales": [400.0, 200.0, math.nan]})
+
+    insights = analytics.build_insights(
+        metric="Sales", total=600.0, average=200.0, category_summary=summary, category_col="Region"
+    )
+
+    assert insights == [
+        "Total sales reached $600 across the selected dataset.",
+        "The average sales per record is $200.",
+        "The top-performing region is North, generating $400.",
+        "The lowest-performing region is South, generating $200.",
+        "No major anomalies were detected, suggesting stable performance across the selected data.",
+    ]
+
+
 def test_insights_for_an_all_empty_column_state_nothing_as_zero():
     """sum(min_count=1) of no values is NaN, so no sentence claims sales "reached $0"."""
     insights = analytics.build_insights(
@@ -486,15 +504,21 @@ def test_csv_download_quotes_every_text_cell_and_leaves_numbers_bare():
 
 def test_csv_download_neutralises_formula_text_after_a_semicolon_or_tab_in_any_column():
     """Quoting only helps a cell at the start of a line: in 1,"x;=1+1" a spreadsheet splitting on ";"
-    sees the field =1+1". Text after ; or tab that starts like a formula gets an apostrophe too."""
-    data = pd.DataFrame({"sales": [1, 2], "note": ["x;=1+1", "y\t+cmd"]})
+    sees the field =1+1". Text after ;, tab or a line break that starts like a formula gets an
+    apostrophe too (a line break ends the row there, so the next row would start with =1+1")."""
+    data = pd.DataFrame({"sales": [1, 2, 3, 4], "note": ["x;=1+1", "y\t+cmd", "x\n=1+1", "x\r=1+1"]})
     csv_bytes = analytics.to_safe_csv(data)
 
     for delimiter in [";", "\t"]:
         fields = [field for row in read_back(csv_bytes, delimiter) for field in row]
         assert not any(field.startswith(analytics.FORMULA_PREFIXES) for field in fields), delimiter
 
-    assert read_back(csv_bytes)[1:] == [["1", "x;'=1+1"], ["2", "y\t'+cmd"]]
+    assert read_back(csv_bytes)[1:] == [
+        ["1", "x;'=1+1"],
+        ["2", "y\t'+cmd"],
+        ["3", "x\n'=1+1"],
+        ["4", "x\r'=1+1"],
+    ]
 
 
 def test_csv_download_leaves_date_and_number_columns_unchanged():
