@@ -86,7 +86,6 @@ ai-business-analytics-dashboard/
 │   └── test_app_smoke.py
 │
 ├── .github/
-│   ├── dependabot.yml
 │   └── workflows/
 │       └── tests.yml
 │
