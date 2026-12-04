@@ -1,0 +1,37 @@
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Both platforms whose wheels the hashes cover: Linux x86_64 and macOS 14+ arm64
+    # (GitHub no longer offers the macos-14 runner; macos-15 is arm64 too).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      # Pinned by full commit SHA; traced with:
+      # git ls-remote https://github.com/actions/checkout refs/tags/v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # git ls-remote https://github.com/actions/setup-python refs/tags/v7.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install the pinned, hash-checked packages
+        run: python -m pip install --require-hashes -r requirements-dev.txt
+
+      - name: Run the tests
+        run: python -m pytest

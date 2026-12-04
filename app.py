@@ -3,11 +3,17 @@ import pandas as pd
 import plotly.express as px
 
 from analytics import (
-    ANOMALY_RULE,
-    anomaly_fences,
+    anomaly_caption,
+    anomaly_count_message,
     build_insights,
     find_anomalies,
     format_number,
+    is_finite_number,
+    is_money_column,
+    limits_are_finite,
+    read_uploaded_csv,
+    to_safe_csv,
+    TooManyRowsError,
 )
 
 # PAGE CONFIG
@@ -161,7 +167,13 @@ if st.button("Use Sample Business Dataset"):
     st.session_state.df = pd.read_csv("sample_data/business_sales_dataset.csv")
 
 if uploaded_file is not None:
-    st.session_state.df = pd.read_csv(uploaded_file)
+    # Streamlit caps the file at 10 MB (.streamlit/config.toml); this caps the rows.
+    try:
+        st.session_state.df = read_uploaded_csv(uploaded_file)
+    except TooManyRowsError as refused:
+        st.session_state.df = None
+        st.error(str(refused))
+        st.stop()
 
 df = st.session_state.df
 
@@ -303,7 +315,8 @@ if date_col:
 # KPI OVERVIEW
 st.subheader("Executive KPI Overview")
 
-total_value = filtered_df[selected_value].sum()
+# min_count=1: a column with no values sums to "no value" (n/a), not to 0.
+total_value = filtered_df[selected_value].sum(min_count=1)
 avg_value = filtered_df[selected_value].mean()
 max_value = filtered_df[selected_value].max()
 records_count = filtered_df.shape[0]
@@ -314,34 +327,49 @@ profit_col = next((c for c in numeric_cols if c.lower() == "profit"), None)
 profit_margin = None
 
 if sales_col and profit_col:
-    sales_total = filtered_df[sales_col].sum()
-    profit_total = filtered_df[profit_col].sum()
+    sales_total = filtered_df[sales_col].sum(min_count=1)
+    profit_total = filtered_df[profit_col].sum(min_count=1)
 
-    if sales_total != 0:
+    # Empty or infinite totals (an uploaded "inf") give no meaningful margin: the card shows n/a.
+    if is_finite_number(sales_total) and is_finite_number(profit_total) and sales_total != 0:
         profit_margin = (profit_total / sales_total) * 100
+
+NO_VALUE_HELP = "No value: the column is empty or contains infinite values (inf) in this selection."
+
+# Only sales and profit are money; other KPIs (quantity, customers, ...) get no "$".
+money = is_money_column(selected_value)
+
+
+def kpi_card(column, label, value):
+    """A KPI card; when the value can't be shown, the card says why in its help text."""
+    column.metric(
+        label,
+        format_number(value, money=money),
+        help=None if is_finite_number(value) else NO_VALUE_HELP,
+    )
+
 
 col1, col2, col3, col4 = st.columns(4)
 
-col1.metric(
-    f"Total {selected_value.title()}",
-    format_number(total_value)
-)
+kpi_card(col1, f"Total {selected_value.title()}", total_value)
+kpi_card(col2, f"Average {selected_value.title()}", avg_value)
+kpi_card(col3, f"Highest {selected_value.title()}", max_value)
 
-col2.metric(
-    f"Average {selected_value.title()}",
-    format_number(avg_value)
-)
-
-col3.metric(
-    f"Highest {selected_value.title()}",
-    format_number(max_value)
-)
-
-if profit_margin is not None:
-    col4.metric(
-        "Profit Margin",
-        f"{profit_margin:.2f}%"
-    )
+if sales_col and profit_col:
+    if profit_margin is not None:
+        col4.metric(
+            "Profit Margin",
+            f"{profit_margin:.2f}%"
+        )
+    else:
+        col4.metric(
+            "Profit Margin",
+            "n/a",
+            help=(
+                "Can't be computed: total sales is 0, or total sales or profit is empty or infinite "
+                "in this selection."
+            ),
+        )
 else:
     col4.metric(
         "Records",
@@ -376,7 +404,7 @@ if date_col:
 
     trend_df = (
         trend_df.groupby("Month")[selected_value]
-        .sum()
+        .sum(min_count=1)
         .reset_index()
     )
 
@@ -404,7 +432,7 @@ if date_col:
             )
         ),
         mode="lines+markers+text",
-        text=[format_number(v) for v in trend_df[selected_value]],
+        text=[format_number(v, money=money) for v in trend_df[selected_value]],
         textposition="top center",
         textfont=dict(
             color="#e2e2e2",
@@ -440,7 +468,7 @@ if categorical_cols:
 
     category_summary = (
         filtered_df.groupby(selected_category)[selected_value]
-        .sum()
+        .sum(min_count=1)
         .reset_index()
         .sort_values(by=selected_value, ascending=False)
     )
@@ -453,7 +481,8 @@ if categorical_cols:
             x=selected_category,
             y=selected_value,
             title=f"{selected_value.title()} by {selected_category.title()}",
-            text_auto=".2s",
+            # Same format as the KPI cards ($2.50K), not Plotly's ".2s" (2.5k, 1.2G).
+            text=[format_number(v, money=money) for v in category_summary[selected_value]],
             template="plotly_dark",
             color_discrete_sequence=["#2d8ab8"]
         )
@@ -514,16 +543,26 @@ st.divider()
 # ANOMALY DETECTION
 st.subheader("Anomaly Detection")
 
-low_fence, high_fence = anomaly_fences(filtered_df[selected_value])
-anomalies = find_anomalies(filtered_df, selected_value)
+anomaly_result = find_anomalies(filtered_df, selected_value)
+anomalies = anomaly_result.rows
+anomaly_check_ran = limits_are_finite(anomaly_result.low, anomaly_result.high)
 
 st.caption(
-    f"{ANOMALY_RULE} For {selected_value.lower()} in the current selection that means "
-    f"below {format_number(low_fence)} or above {format_number(high_fence)}."
+    anomaly_caption(
+        selected_value,
+        anomaly_result.low,
+        anomaly_result.high,
+        lowest=filtered_df[selected_value].min(),
+    )
 )
 
-if not anomalies.empty:
-    st.warning(f"{len(anomalies)} potential anomalies detected.")
+if not anomaly_check_ran:
+    st.info(
+        f"Anomaly check not run: no limits can be computed for {selected_value.lower()} in this selection."
+    )
+
+elif not anomalies.empty:
+    st.warning(anomaly_count_message(len(anomalies)))
 
     anomalies_display = anomalies.copy()
 
@@ -551,6 +590,7 @@ insights = build_insights(
     category_col=selected_category,
     trend_values=trend_df[selected_value] if trend_df is not None else None,
     anomaly_count=len(anomalies),
+    anomaly_check_ran=anomaly_check_ran,
 )
 
 for insight in insights:
@@ -571,13 +611,18 @@ st.divider()
 # DOWNLOAD FILTERED DATA
 st.subheader("Download Filtered Data")
 
-csv = filtered_df.to_csv(index=False).encode("utf-8")
+csv = to_safe_csv(filtered_df)
 
 st.download_button(
     label="Download Filtered Dataset",
     data=csv,
     file_name="filtered_business_data.csv",
     mime="text/csv"
+)
+
+st.caption(
+    "In the download, text that a spreadsheet could run as a formula (a cell starting with "
+    "=, +, -, @ or a tab, or such text right after a ; or a tab) gets a ' in front."
 )
 
 # FOOTER
