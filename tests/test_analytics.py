@@ -469,7 +469,8 @@ def test_csv_download_neutralises_cells_that_spreadsheets_would_run_as_formulas(
     [
         # The tab also separates: split on tab, '\t=1+1 would leave =1+1 as its own cell.
         ("\t=1+1", "'\t'=1+1"),
-        ("\r=1+1", "'\r=1+1"),
+        # The carriage return also ends a row: '\r=1+1 would start the next row with =1+1.
+        ("\r=1+1", "'\r'=1+1"),
         ("＝1+1", "'＝1+1"),
         ("＋cmd", "'＋cmd"),
         ("－2", "'－2"),

@@ -139,16 +139,17 @@ def anomaly_count_message(count: int) -> str:
 FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "＝", "＋", "－", "＠")
 
 
-# A ; or tab followed by a formula character: a spreadsheet that splits columns on
-# ; or tab would start a new cell there, so the text after it needs an apostrophe too.
-FORMULA_AFTER_SEPARATOR = re.compile("([;\t])(?=[" + re.escape("".join(FORMULA_PREFIXES)) + "])")
+# A ;, tab or line break followed by a formula character: a spreadsheet that splits
+# columns on ; or tab would start a new cell (or row) there, so the text after it
+# needs an apostrophe too.
+FORMULA_AFTER_SEPARATOR = re.compile("([;\t\r\n])(?=[" + re.escape("".join(FORMULA_PREFIXES)) + "])")
 
 
 def neutralise_formula(value):
     """Put an apostrophe before text that a spreadsheet could run as a formula.
 
-    That is text at the start of the value, and text right after a ; or tab
-    (x;=1+1 becomes x;'=1+1). Anything that is not text is left as it is.
+    That is text at the start of the value, and text right after a ;, tab or line
+    break (x;=1+1 becomes x;'=1+1). Anything that is not text is left as it is.
     """
     if not isinstance(value, str):
         return value
@@ -162,7 +163,7 @@ def to_safe_csv(df: pd.DataFrame) -> bytes:
     """UTF-8 CSV bytes (with a byte-order mark) that spreadsheets open without running formulas.
 
     Text cells and headers that start like a formula, or that have such text right
-    after a ; or tab, get an apostrophe there (see neutralise_formula). Every text
+    after a ;, tab or line break, get an apostrophe there (see neutralise_formula). Every text
     cell and header is quoted, so commas, quotes and line breaks stay inside their
     cell when the file is read as comma-separated. Numbers stay unquoted, so -5
     stays a number. The byte-order mark makes Excel read the file as UTF-8.
