@@ -10,11 +10,12 @@ permissions:
 
 jobs:
   test:
-    # Both platforms whose wheels the hashes cover: Linux x86_64 and macOS 14 arm64.
+    # Both platforms whose wheels the hashes cover: Linux x86_64 and macOS 14+ arm64
+    # (GitHub no longer offers the macos-14 runner; macos-15 is arm64 too).
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-14]
+        os: [ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
