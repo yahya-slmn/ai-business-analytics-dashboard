@@ -65,8 +65,9 @@ class AnomalyResult(NamedTuple):
 def find_anomalies(df: pd.DataFrame, column: str) -> AnomalyResult:
     """Return the rows of df whose value in column lies strictly outside anomaly_fences, and the fences.
 
-    When a limit is not a finite number (no values, or infinite values in column),
-    no limits apply and no row is flagged.
+    When a limit is not a finite number (no values, or when infinite values reach
+    the quartiles), no limits apply and no row is flagged. A single infinite value
+    that does not reach the quartiles leaves the limits finite and is flagged.
     """
     low, high = anomaly_fences(df[column])
     if not limits_are_finite(low, high):
