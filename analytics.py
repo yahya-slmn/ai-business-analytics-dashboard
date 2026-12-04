@@ -234,26 +234,31 @@ def build_insights(
 ) -> list[str]:
     """Build the list of rule-based insight sentences shown in the dashboard.
 
-    A sentence whose number is missing or infinite is left out, and one sentence
-    says why, so no insight reads "reached n/a". When the anomaly check could not
-    run (no finite limits), the last sentence says so instead of claiming none.
+    A sentence whose number is missing or infinite is left out, so no insight reads
+    "reached n/a"; when that is the total or average, one sentence says why.
+    Categories without values are left out before the top and lowest are chosen.
+    When the anomaly check could not run (no finite limits), the last sentence
+    says so instead of claiming none.
     """
     insights = []
-    left_out = False
     money = is_money_column(metric)
 
     def format_value(value: float) -> str:
         return format_number(value, money=money)
 
-    def add(value: float, sentence: str) -> None:
-        nonlocal left_out
+    def add(value: float, sentence: str) -> bool:
         if is_finite_number(value):
             insights.append(sentence)
-        else:
-            left_out = True
+            return True
+        return False
 
-    add(total, f"Total {metric.lower()} reached {format_value(total)} across the selected dataset.")
-    add(average, f"The average {metric.lower()} per record is {format_value(average)}.")
+    # Only a left-out total or average gets the "can't be stated" sentence.
+    left_out = not add(total, f"Total {metric.lower()} reached {format_value(total)} across the selected dataset.")
+    left_out |= not add(average, f"The average {metric.lower()} per record is {format_value(average)}.")
+
+    if category_summary is not None:
+        # A category with no values sums to NaN; leave it out so the lowest category with values is named.
+        category_summary = category_summary.dropna(subset=[metric])
 
     if category_summary is not None and not category_summary.empty:
         top_category = category_summary.iloc[0][category_col]
